@@ -1,0 +1,198 @@
+@import "tailwindcss";
+
+:root {
+  /* Material Design 3 Color System Tokens */
+  --md-sys-color-primary: #005ac1;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #d8e2ff;
+  --md-sys-color-on-primary-container: #001a41;
+  --md-sys-color-secondary: #535e78;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #d7e2ff;
+  --md-sys-color-on-secondary-container: #101b32;
+  --md-sys-color-error: #ba1a1a;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #ffdad6;
+  --md-sys-color-on-error-container: #410002;
+  --md-sys-color-surface: #fdfdfb;
+  --md-sys-color-surface-container-low: #f7f7f2;
+  --md-sys-color-surface-container: #f1f2ec;
+  --md-sys-color-on-surface: #1a1c1e;
+  --md-sys-color-on-surface-variant: #44474e;
+  --md-sys-color-outline: #74777f;
+  --md-sys-color-outline-variant: #c4c6d0;
+
+  /* Hệ font Google Sans */
+  --md-ref-typeface-brand: 'Google Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --md-ref-typeface-plain: 'Google Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --md-filled-button-container-shape: 9999px;
+  --md-filled-button-label-text-font: var(--md-ref-typeface-plain);
+  --md-filled-button-label-text-weight: 600;
+  --md-filled-tonal-button-container-shape: 9999px;
+  --md-filled-tonal-button-label-text-font: var(--md-ref-typeface-plain);
+  --md-filled-tonal-button-label-text-weight: 600;
+  --md-outlined-button-container-shape: 9999px;
+  --md-outlined-button-label-text-font: var(--md-ref-typeface-plain);
+  --md-outlined-button-label-text-weight: 600;
+  --md-text-button-container-shape: 9999px;
+  --md-text-button-label-text-font: var(--md-ref-typeface-plain);
+  --md-text-button-label-text-weight: 600;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--md-ref-typeface-plain);
+    overflow-x: hidden;
+  }
+}
+
+/* Khôi phục padding chuẩn MD3 cho các custom element nút sau Tailwind preflight */
+@layer components {
+  md-filled-button,
+  md-filled-tonal-button,
+  md-outlined-button {
+    padding-inline: 24px;
+    padding-block: 10px;
+    min-height: 44px;
+  }
+
+  md-text-button {
+    padding-inline: 16px;
+    padding-block: 10px;
+    min-height: 40px;
+  }
+}
+
+.app-blueprint-bg {
+  background-color: #0b5ed7;
+  background-image: url('/bg-blueprint.jpg');
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+}
+
+/* Hiệu ứng tờ giấy thi phẳng, sắc nét, đổ bóng sâu (không kính mờ) */
+.paper-sheet {
+  background-color: var(--md-sys-color-surface);
+  border: 1px solid #d9dce3;
+  box-shadow:
+    0 2px 4px rgba(10, 25, 65, 0.14),
+    0 10px 24px rgba(10, 25, 65, 0.22),
+    0 20px 40px -12px rgba(5, 15, 45, 0.28);
+}
+
+.paper-sheet-lg {
+  background-color: var(--md-sys-color-surface);
+  border: 1px solid #d5d9e2;
+  box-shadow:
+    0 4px 8px rgba(8, 22, 58, 0.16),
+    0 14px 30px rgba(8, 22, 58, 0.26),
+    0 28px 54px -14px rgba(4, 12, 38, 0.34);
+}
+
+/* Animation chuyển trạm khớp hướng tiến độ đường rắn:
+   - Đi sang TRÁI (1->2->3->4, 9->10): trạm cũ trôi sang phải, trạm mới trượt vào từ bên trái
+   - Đi sang PHẢI (5->6->7->8): trạm cũ trôi sang trái, trạm mới trượt vào từ bên phải
+   - Đi XUỐNG (4->5, 8->9): trạm cũ trôi lên trên, trạm mới trượt lên từ bên dưới */
+@keyframes slideOutToRight {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(100%);
+    opacity: 0.2;
+  }
+}
+
+@keyframes slideInFromLeft {
+  from {
+    transform: translateX(-100%);
+    opacity: 0.2;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes slideOutToLeft {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(-100%);
+    opacity: 0.2;
+  }
+}
+
+@keyframes slideInFromRight {
+  from {
+    transform: translateX(100%);
+    opacity: 0.2;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes slideOutToTop {
+  from {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-100%);
+    opacity: 0.2;
+  }
+}
+
+@keyframes slideInFromBottom {
+  from {
+    transform: translateY(100%);
+    opacity: 0.2;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.station-out-left-move {
+  animation: slideOutToRight 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.station-in-left-move {
+  animation: slideInFromLeft 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.station-out-right-move {
+  animation: slideOutToLeft 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.station-in-right-move {
+  animation: slideInFromRight 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.station-out-down-move {
+  animation: slideOutToTop 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.station-in-down-move {
+  animation: slideInFromBottom 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .station-out-left-move,
+  .station-in-left-move,
+  .station-out-right-move,
+  .station-in-right-move,
+  .station-out-down-move,
+  .station-in-down-move {
+    animation: none !important;
+    transition: none !important;
+  }
+}

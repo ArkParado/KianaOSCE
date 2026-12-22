@@ -1,0 +1,486 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, FastForward, Play, RotateCcw, Shuffle } from 'lucide-react';
+import {
+  getReadyQuestions,
+  isStationReady,
+  type ActiveExamConfig,
+  type ExamMode,
+  type Station,
+  type StationSet,
+} from '../types';
+import { listAllStations, listStationSets } from '../db/repository';
+import { shuffleArray } from '../utils/shuffle';
+import { prepareMcqStations, type ExcludedMcqQuestion } from '../utils/mcq';
+import { pickOneRandomQuestionPerStation } from '../utils/typing';
+import { unlockAudio } from '../utils/bell';
+import { MdButton, MdSwitchControl } from '../components/md3';
+
+interface ExamSetupPageProps {
+  onStartExam: (config: ActiveExamConfig) => void;
+  onGoToManage: () => void;
+}
+
+export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
+  onStartExam,
+  onGoToManage,
+}) => {
+  const [sets, setSets] = useState<StationSet[]>([]);
+  const [allStations, setAllStations] = useState<Station[]>([]);
+  const [selectedSetId, setSelectedSetId] = useState<string>('');
+  const [stationCount, setStationCount] = useState<number>(10);
+  const [shuffleEnabled, setShuffleEnabled] = useState<boolean>(true);
+  const [oneDetailPerStation, setOneDetailPerStation] = useState<boolean>(true);
+  const [fastMode, setFastMode] = useState<boolean>(false);
+  const [mode, setMode] = useState<ExamMode>('paper');
+  const [mcqWarning, setMcqWarning] = useState<{
+    excluded: ExcludedMcqQuestion[];
+    pendingConfig: ActiveExamConfig;
+  } | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const [sList, stList] = await Promise.all([listStationSets(), listAllStations()]);
+    setSets(sList);
+    setAllStations(stList);
+    if (sList.length > 0) {
+      setSelectedSetId((prev) => (prev && sList.some((s) => s.id === prev) ? prev : sList[0].id));
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const selectedSet = useMemo(
+    () => sets.find((s) => s.id === selectedSetId) ?? null,
+    [sets, selectedSetId],
+  );
+
+  const setStations = useMemo(
+    () =>
+      allStations
+        .filter((st) => st.setId === selectedSetId)
+        .sort((a, b) => a.order - b.order),
+    [allStations, selectedSetId],
+  );
+
+  const readyStations = useMemo(
+    () => setStations.filter(isStationReady),
+    [setStations],
+  );
+
+  const wrongStationsInSet = useMemo(
+    () => readyStations.filter((st) => st.needsReview),
+    [readyStations],
+  );
+
+  const allWrongStations = useMemo(
+    () => allStations.filter((st) => st.needsReview && isStationReady(st)),
+    [allStations],
+  );
+
+  useEffect(() => {
+    setStationCount(readyStations.length > 0 ? Math.min(10, readyStations.length) : 1);
+    setMcqWarning(null);
+    setErrorMsg(null);
+  }, [selectedSetId, readyStations.length]);
+
+  const launchStations = async (
+    targetStations: Station[],
+    poolStations: Station[],
+    setId: string,
+    setName: string,
+    isReviewSession: boolean,
+  ) => {
+    setErrorMsg(null);
+    setMcqWarning(null);
+
+    if (targetStations.length === 0) {
+      setErrorMsg('Không có trạm hợp lệ (đã có đáp án) để bắt đầu.');
+      return;
+    }
+
+    const ordered = shuffleEnabled ? shuffleArray(targetStations) : [...targetStations];
+    const limited = isReviewSession
+      ? ordered
+      : ordered.slice(0, Math.max(1, Math.min(stationCount, ordered.length)));
+
+    await unlockAudio();
+
+    if (mode === 'paper' || mode === 'typing') {
+      const rawPrepared = limited.map((st) => ({
+        station: st,
+        questions: getReadyQuestions(st).map((q) => ({ question: q })),
+      }));
+      const prepared = oneDetailPerStation
+        ? pickOneRandomQuestionPerStation(rawPrepared)
+        : rawPrepared;
+      onStartExam({
+        setId,
+        setName,
+        mode,
+        isReviewSession,
+        fastMode,
+        stations: prepared,
+      });
+      return;
+    }
+
+    // Chế độ trắc nghiệm: chuẩn bị 4 lựa chọn & kiểm tra thiếu đáp án nhiễu
+    const mcqResult = prepareMcqStations(limited, poolStations);
+
+    if (mcqResult.preparedStations.length === 0) {
+      setErrorMsg(
+        'Không đủ đáp án nhiễu khác nhau cho bất kỳ câu hỏi nào trong lượt này (cần ít nhất 3 đáp án nhiễu khác đáp án đúng). Hãy bổ sung đáp án nhiễu hoặc chọn chế độ Viết giấy / Gõ tay.',
+      );
+      return;
+    }
+
+    const finalMcqStations = oneDetailPerStation
+      ? pickOneRandomQuestionPerStation(mcqResult.preparedStations)
+      : mcqResult.preparedStations;
+
+    const config: ActiveExamConfig = {
+      setId,
+      setName,
+      mode: 'mcq',
+      isReviewSession,
+      fastMode,
+      stations: finalMcqStations,
+    };
+
+    if (mcqResult.excludedQuestions.length > 0) {
+      setMcqWarning({
+        excluded: mcqResult.excludedQuestions,
+        pendingConfig: config,
+      });
+      return;
+    }
+
+    onStartExam(config);
+  };
+
+  const handleStartNormal = () => {
+    if (!selectedSet) return;
+    launchStations(readyStations, setStations, selectedSet.id, selectedSet.name, false);
+  };
+
+  const handleStartReviewWrong = () => {
+    if (wrongStationsInSet.length > 0 && selectedSet) {
+      launchStations(
+        wrongStationsInSet,
+        setStations,
+        selectedSet.id,
+        `Ôn trạm sai — ${selectedSet.name}`,
+        true,
+      );
+    } else if (allWrongStations.length > 0) {
+      launchStations(
+        allWrongStations,
+        allStations,
+        'review-all',
+        'Ôn lại trạm sai (Tất cả bộ)',
+        true,
+      );
+    }
+  };
+
+  if (sets.length === 0) {
+    return (
+      <div className="paper-sheet rounded-[28px] p-8 text-center space-y-4">
+        <h2 className="text-lg font-bold text-slate-900">Chưa có bộ trạm nào</h2>
+        <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">
+          Hãy vào mục Quản lý bộ trạm để tạo bộ mới hoặc nhập dữ liệu.
+        </p>
+        <MdButton variant="filled" onClick={onGoToManage}>
+          Đến Quản lý bộ trạm
+        </MdButton>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div className="paper-sheet-lg rounded-[28px] p-5 sm:p-7 space-y-6">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">Thiết lập lượt chạy trạm</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Mỗi trạm kéo dài đúng 45 giây. Hết giờ sẽ reo chuông và tự động chuyển trạm.
+          </p>
+        </div>
+
+        {/* Chọn bộ trạm */}
+        <div className="space-y-2">
+          <label htmlFor="select-set" className="block text-sm font-bold text-slate-800">
+            Chọn bộ trạm
+          </label>
+          <select
+            id="select-set"
+            value={selectedSetId}
+            onChange={(e) => setSelectedSetId(e.target.value)}
+            className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+          >
+            {sets.map((s) => {
+              const countReady = allStations.filter(
+                (st) => st.setId === s.id && isStationReady(st),
+              ).length;
+              return (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({countReady} trạm sẵn sàng)
+                </option>
+              );
+            })}
+          </select>
+          {setStations.length > readyStations.length && (
+            <p className="text-xs text-amber-700">
+              Lưu ý: Có {setStations.length - readyStations.length} trạm nháp chưa có đáp án sẽ
+              không được đưa vào lượt thi.
+            </p>
+          )}
+        </div>
+
+        {/* Số trạm & Xáo trộn */}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <label htmlFor="station-count" className="block text-sm font-bold text-slate-800">
+              Số trạm chạy (tối đa {readyStations.length})
+            </label>
+            <input
+              id="station-count"
+              type="number"
+              min={1}
+              max={Math.max(1, readyStations.length)}
+              disabled={readyStations.length === 0}
+              value={stationCount}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                if (!Number.isNaN(val)) {
+                  setStationCount(
+                    Math.max(1, Math.min(readyStations.length, Math.floor(val))),
+                  );
+                }
+              }}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium focus:border-sky-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <span className="block text-sm font-bold text-slate-800">Xáo trộn thứ tự</span>
+            <div className="flex w-full items-center justify-between rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-4 py-2 text-sm font-semibold text-slate-800">
+              <span className="inline-flex items-center gap-2">
+                <Shuffle className="h-4 w-4 text-[var(--md-sys-color-primary)]" />
+                {shuffleEnabled ? 'Đang bật xáo trộn' : 'Giữ đúng thứ tự bộ'}
+              </span>
+              <MdSwitchControl
+                checked={shuffleEnabled}
+                onChange={setShuffleEnabled}
+                ariaLabel="Xáo trộn thứ tự trạm"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Tùy chọn 1 chi tiết ngẫu nhiên mỗi trạm */}
+        <div className="space-y-2">
+          <span className="block text-sm font-bold text-slate-800">Số câu hỏi trên mỗi trạm</span>
+          <div className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-4 py-3 text-left text-sm font-semibold text-slate-900">
+            <div>
+              <div>
+                {oneDetailPerStation
+                  ? `Chọn ngẫu nhiên 1 chi tiết trên mỗi hình (tổng ${Math.min(stationCount, readyStations.length)} câu hỏi)`
+                  : 'Hỏi toàn bộ các chi tiết của mỗi trạm'}
+              </div>
+              <p className="mt-0.5 text-xs font-normal text-[var(--md-sys-color-on-surface-variant)]">
+                {oneDetailPerStation
+                  ? 'Mỗi trạm chọn ngẫu nhiên 1 hình và 1 số đánh dấu duy nhất, đúng cấu trúc thi chạy trạm.'
+                  : 'Hiển thị tất cả câu hỏi đã nhập trong từng trạm.'}
+              </p>
+            </div>
+            <MdSwitchControl
+              checked={oneDetailPerStation}
+              onChange={setOneDetailPerStation}
+              ariaLabel="Chọn ngẫu nhiên 1 chi tiết mỗi hình"
+            />
+          </div>
+        </div>
+
+        {/* Chế độ tăng tốc: cho phép skip nhanh thời gian chờ */}
+        <div className="space-y-2">
+          <span className="block text-sm font-bold text-slate-800">Chế độ tăng tốc</span>
+          <div className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-4 py-3 text-left text-sm font-semibold text-slate-900">
+            <div className="flex items-start gap-2.5">
+              <FastForward className="h-4 w-4 mt-0.5 shrink-0 text-[var(--md-sys-color-primary)]" />
+              <div>
+                <div>{fastMode ? 'Đang bật chế độ tăng tốc' : 'Thi chuẩn 45 giây (không bỏ qua)'}</div>
+                <p className="mt-0.5 text-xs font-normal text-[var(--md-sys-color-on-surface-variant)]">
+                  {fastMode
+                    ? 'Hiển thị nút chuyển trạm ngay để bỏ qua thời gian chờ còn lại khi đã trả lời xong.'
+                    : 'Giữ đúng luật thi thật: chờ hết 45 giây để tự động chuyển trạm.'}
+                </p>
+              </div>
+            </div>
+            <MdSwitchControl
+              checked={fastMode}
+              onChange={setFastMode}
+              ariaLabel="Bật chế độ tăng tốc bỏ qua thời gian chờ"
+            />
+          </div>
+        </div>
+
+        {/* Chế độ thi */}
+        <div className="space-y-2">
+          <span className="block text-sm font-bold text-slate-800">Chế độ chạy trạm</span>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('paper');
+                setMcqWarning(null);
+              }}
+              className={`rounded-xl border p-4 text-left transition cursor-pointer ${
+                mode === 'paper'
+                  ? 'border-sky-600 bg-sky-50 ring-2 ring-sky-500/20'
+                  : 'border-slate-200 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-sm font-bold text-slate-900">Viết giấy</span>
+                <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                  Mặc định
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-600">
+                Không có ô nhập lúc thi. Hết lượt mới hiện đáp án, mở ô che và tự chấm Đúng/Sai.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMode('typing');
+                setMcqWarning(null);
+              }}
+              className={`rounded-xl border p-4 text-left transition cursor-pointer ${
+                mode === 'typing'
+                  ? 'border-sky-600 bg-sky-50 ring-2 ring-sky-500/20'
+                  : 'border-slate-200 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-sm font-bold text-slate-900">Gõ tay</span>
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  Tự nhập
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-600">
+                Gõ đáp án trực tiếp trong 45 giây (không lộ đúng sai lúc thi). Tự đối chiếu đáp án ở cuối lượt.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMode('mcq');
+                setMcqWarning(null);
+              }}
+              className={`rounded-xl border p-4 text-left transition cursor-pointer ${
+                mode === 'mcq'
+                  ? 'border-sky-600 bg-sky-50 ring-2 ring-sky-500/20'
+                  : 'border-slate-200 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-sm font-bold text-slate-900">Trắc nghiệm</span>
+                <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                  4 lựa chọn
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-600">
+                Chọn đáp án trong 45 giây (không lộ đúng sai lúc thi). Chấm điểm tự động ở cuối lượt.
+              </p>
+            </button>
+          </div>
+        </div>
+
+        {errorMsg && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            {errorMsg}
+          </div>
+        )}
+
+        {mcqWarning && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
+            <div className="flex items-start gap-2.5 text-amber-900">
+              <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-sm">
+                <p className="font-bold">
+                  Có {mcqWarning.excluded.length} câu hỏi không đủ 3 đáp án nhiễu khác nhau và sẽ bị loại khỏi lượt Trắc nghiệm này:
+                </p>
+                <ul className="list-disc pl-5 text-xs space-y-1">
+                  {mcqWarning.excluded.map((ex) => (
+                    <li key={ex.questionId}>
+                      <span className="font-semibold">{ex.stationTitle}:</span> {ex.questionPrompt}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setMcqWarning(null)}
+                className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 cursor-pointer"
+              >
+                Quay lại
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await unlockAudio();
+                  onStartExam(mcqWarning.pendingConfig);
+                }}
+                className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 cursor-pointer"
+              >
+                Tiếp tục với {mcqWarning.pendingConfig.stations.length} trạm hợp lệ
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3 pt-2">
+          <MdButton
+            variant="filled"
+            disabled={readyStations.length === 0}
+            onClick={handleStartNormal}
+            className="flex-1 min-w-[200px]"
+            style={{ height: '48px' }}
+          >
+            <Play className="h-5 w-5 fill-current" />
+            Bắt đầu chạy trạm
+          </MdButton>
+
+          {(wrongStationsInSet.length > 0 || allWrongStations.length > 0) && (
+            <MdButton
+              variant="tonal"
+              onClick={handleStartReviewWrong}
+              style={
+                {
+                  height: '48px',
+                  '--md-filled-tonal-button-container-color': '#ffe4e6',
+                  '--md-filled-tonal-button-label-text-color': '#be123c',
+                } as React.CSSProperties
+              }
+            >
+              <RotateCcw className="h-4 w-4" />
+              Ôn lại trạm sai (
+              {wrongStationsInSet.length > 0
+                ? wrongStationsInSet.length
+                : allWrongStations.length}
+              )
+            </MdButton>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

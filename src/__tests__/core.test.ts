@@ -1,0 +1,437 @@
+// @vitest-environment node
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import emptyObsidianLibRaw from '../../my-obsidian-library.excalidrawlib?raw';
+import {
+  computeExamTimeline,
+  COUNTDOWN_DURATION_MS,
+  STATION_DURATION_MS,
+  TRANSITION_DURATION_MS,
+} from '../utils/timer';
+import { shuffleArray } from '../utils/shuffle';
+import { prepareMcqStations } from '../utils/mcq';
+import { isTypedAnswerCorrect, pickOneRandomQuestionPerStation } from '../utils/typing';
+import { getSnakeTransitionDirection } from '../utils/snakePath';
+import { computeNextReviewState } from '../utils/reviewStatus';
+import { parseExcalidrawJson } from '../utils/excalidrawImport';
+import { ChayTramDatabase } from '../db/database';
+import { seedSampleDataIfEmpty } from '../db/seed';
+import { exportAllData, importAllData } from '../db/backup';
+import { saveCompletedExamSession } from '../db/repository';
+import type { ExamSession, Station } from '../types';
+
+describe('Đồng hồ chạy trạm theo mốc thời gian thực (timer)', () => {
+  const start = 1_000_000;
+
+  it('đếm ngược 3 giây trước khi vào trạm 1', () => {
+    const s0 = computeExamTimeline(start + 100, {
+      countdownStartMs: start,
+      totalStations: 3,
+      reducedMotion: false,
+    });
+    expect(s0.phase).toBe('countdown');
+    expect(s0.countdownSeconds).toBe(3);
+
+    const s2 = computeExamTimeline(start + 2_500, {
+      countdownStartMs: start,
+      totalStations: 3,
+      reducedMotion: false,
+    });
+    expect(s2.phase).toBe('countdown');
+    expect(s2.countdownSeconds).toBe(1);
+  });
+
+  it('mỗi trạm kéo dài đúng 45 giây, 10 giây cuối bật cảnh báo', () => {
+    const examStart = start + COUNTDOWN_DURATION_MS;
+
+    const atStart = computeExamTimeline(examStart, {
+      countdownStartMs: start,
+      totalStations: 3,
+      reducedMotion: false,
+    });
+    expect(atStart.phase).toBe('station');
+    expect(atStart.stationIndex).toBe(0);
+    expect(atStart.remainingMs).toBe(45_000);
+    expect(atStart.isWarning).toBe(false);
+
+    const at35s = computeExamTimeline(examStart + 35_000, {
+      countdownStartMs: start,
+      totalStations: 3,
+      reducedMotion: false,
+    });
+    expect(at35s.remainingMs).toBe(10_000);
+    expect(at35s.isWarning).toBe(true);
+
+    const at44999 = computeExamTimeline(examStart + 44_999, {
+      countdownStartMs: start,
+      totalStations: 3,
+      reducedMotion: false,
+    });
+    expect(at44999.phase).toBe('station');
+    expect(at44999.stationIndex).toBe(0);
+  });
+
+  it('animation chuyển trạm 0,8s và đồng hồ trạm mới chỉ chạy sau khi animation xong', () => {
+    const examStart = start + COUNTDOWN_DURATION_MS;
+
+    // Đúng 45_000ms -> vào giai đoạn chuyển trạm, chuông đã reo 1 lần
+    const inTransition = computeExamTimeline(examStart + STATION_DURATION_MS + 400, {
+      countdownStartMs: start,
+      totalStations: 3,
+      reducedMotion: false,
+    });
+    expect(inTransition.phase).toBe('transition');
+    expect(inTransition.stationIndex).toBe(0);
+    expect(inTransition.nextStationIndex).toBe(1);
+    expect(inTransition.remainingMs).toBe(45_000);
+    expect(inTransition.bellCount).toBe(1);
+
+    // Sau 45_000 + 800ms -> trạm 2 bắt đầu với đủ 45_000ms
+    const station2Start = computeExamTimeline(
+      examStart + STATION_DURATION_MS + TRANSITION_DURATION_MS,
+      {
+        countdownStartMs: start,
+        totalStations: 3,
+        reducedMotion: false,
+      },
+    );
+    expect(station2Start.phase).toBe('station');
+    expect(station2Start.stationIndex).toBe(1);
+    expect(station2Start.remainingMs).toBe(45_000);
+  });
+
+  it('tôn trọng prefers-reduced-motion (bỏ qua 0,8s trượt)', () => {
+    const examStart = start + COUNTDOWN_DURATION_MS;
+    const at45s = computeExamTimeline(examStart + STATION_DURATION_MS, {
+      countdownStartMs: start,
+      totalStations: 3,
+      reducedMotion: true,
+    });
+    expect(at45s.phase).toBe('station');
+    expect(at45s.stationIndex).toBe(1);
+    expect(at45s.remainingMs).toBe(45_000);
+  });
+
+  it('quay lại tab trễ tự động nhảy đúng số trạm đã trôi qua', () => {
+    const examStart = start + COUNTDOWN_DURATION_MS;
+    // Trễ 100 giây -> đã qua trạm 1 (45.8s) và trạm 2 (45.8s = 91.6s), đang ở trạm 3 còn 36.6s
+    const lateReturn = computeExamTimeline(examStart + 100_000, {
+      countdownStartMs: start,
+      totalStations: 4,
+      reducedMotion: false,
+    });
+    expect(lateReturn.phase).toBe('station');
+    expect(lateReturn.stationIndex).toBe(2);
+    expect(lateReturn.remainingMs).toBe(45_000 - (100_000 - 2 * 45_800));
+
+    // Trễ quá tổng thời gian -> kết thúc lượt
+    const wayTooLate = computeExamTimeline(examStart + 300_000, {
+      countdownStartMs: start,
+      totalStations: 4,
+      reducedMotion: false,
+    });
+    expect(wayTooLate.phase).toBe('finished');
+    expect(wayTooLate.bellCount).toBe(4);
+  });
+});
+
+describe('Xáo trộn trạm (shuffle)', () => {
+  it('không lặp, không sót và không làm thay đổi mảng gốc', () => {
+    const original = Array.from({ length: 30 }, (_, i) => `station-${i}`);
+    for (let trial = 0; trial < 20; trial++) {
+      const shuffled = shuffleArray(original);
+      expect(shuffled).toHaveLength(original.length);
+      expect(new Set(shuffled).size).toBe(original.length);
+      expect([...shuffled].sort()).toEqual([...original].sort());
+    }
+    expect(original[0]).toBe('station-0');
+  });
+});
+
+describe('Trắc nghiệm & bù đáp án nhiễu (mcq)', () => {
+  const makeStation = (id: string, answer: string, distractors: string[] = []): Station => ({
+    id,
+    setId: 'set-1',
+    order: 0,
+    title: `Trạm ${id}`,
+    imageId: null,
+    annotations: [],
+    questions: [
+      {
+        id: `q-${id}`,
+        prompt: `Hỏi ${id}`,
+        correctAnswer: answer,
+        acceptedAnswers: [],
+        distractors,
+      },
+    ],
+    explanation: '',
+    needsReview: false,
+    consecutiveCorrect: 0,
+    createdAt: 0,
+    updatedAt: 0,
+  });
+
+  it('tự động bù đáp án nhiễu từ các câu khác trong bộ', () => {
+    const stations = [
+      makeStation('1', 'A', ['X']),
+      makeStation('2', 'B'),
+      makeStation('3', 'C'),
+      makeStation('4', 'D'),
+    ];
+    const res = prepareMcqStations(stations, stations);
+    expect(res.excludedQuestions).toHaveLength(0);
+    expect(res.preparedStations).toHaveLength(4);
+    for (const ps of res.preparedStations) {
+      const choices = ps.questions[0].choices!;
+      expect(choices).toHaveLength(4);
+      expect(new Set(choices).size).toBe(4);
+      expect(choices).toContain(ps.questions[0].question.correctAnswer);
+    }
+  });
+
+  it('báo và loại câu không đủ 3 đáp án nhiễu khác nhau', () => {
+    const stations = [makeStation('1', 'A', ['B']), makeStation('2', 'B')];
+    const res = prepareMcqStations(stations, stations);
+    expect(res.preparedStations).toHaveLength(0);
+    expect(res.excludedQuestions).toHaveLength(2);
+  });
+
+  it('tăng độ khó: câu Động mạch chỉ lấy đáp án nhiễu là Động mạch, không trộn Tĩnh mạch hay Thần kinh', () => {
+    const stations = [
+      makeStation('a1', 'Động mạch cảnh chung'),
+      makeStation('a2', 'Động mạch giáp trên'),
+      makeStation('a3', 'Động mạch lưỡi'),
+      makeStation('a4', 'Động mạch mặt'),
+      makeStation('v1', 'Tĩnh mạch cảnh trong'),
+      makeStation('v2', 'Tĩnh mạch cảnh ngoài'),
+      makeStation('n1', 'Thần kinh hàm dưới'),
+      makeStation('n2', 'Thần kinh mắt'),
+    ];
+    const res = prepareMcqStations([stations[0]], stations);
+    const choices = res.preparedStations[0].questions[0].choices!;
+    expect(choices).toHaveLength(4);
+    for (const c of choices) {
+      expect(c).toMatch(/Động mạch/);
+    }
+  });
+});
+
+describe('Quy tắc Ôn lại trạm sai (reviewStatus)', () => {
+  it('chỉ rời danh sách sai khi đúng toàn bộ 2 lượt liên tiếp', () => {
+    let state = { needsReview: false, consecutiveCorrect: 0 };
+
+    // Làm sai -> vào danh sách sai
+    state = computeNextReviewState(state, false);
+    expect(state).toEqual({ needsReview: true, consecutiveCorrect: 0 });
+
+    // Đúng lượt 1 -> vẫn trong danh sách sai, chuỗi = 1
+    state = computeNextReviewState(state, true);
+    expect(state).toEqual({ needsReview: true, consecutiveCorrect: 1 });
+
+    // Lại làm sai -> reset chuỗi về 0
+    state = computeNextReviewState(state, false);
+    expect(state).toEqual({ needsReview: true, consecutiveCorrect: 0 });
+
+    // Đúng lượt 1
+    state = computeNextReviewState(state, true);
+    expect(state).toEqual({ needsReview: true, consecutiveCorrect: 1 });
+
+    // Đúng lượt 2 liên tiếp -> rời danh sách sai
+    state = computeNextReviewState(state, true);
+    expect(state).toEqual({ needsReview: false, consecutiveCorrect: 0 });
+  });
+});
+
+describe('Xuất và nhập toàn bộ dữ liệu (backup)', () => {
+  it('xuất rồi nhập lại vào DB mới cho dữ liệu giống hệt ban đầu', async () => {
+    const db1 = new ChayTramDatabase(`test-backup-1-${Date.now()}`);
+    await seedSampleDataIfEmpty(db1);
+
+    const sets1 = await db1.stationSets.toArray();
+    const stations1 = await db1.stations.orderBy('order').toArray();
+
+    // Lưu thêm 1 lượt thi mẫu
+    const sampleSession: ExamSession = {
+      id: 'sess-1',
+      setId: sets1[0].id,
+      setName: sets1[0].name,
+      mode: 'paper',
+      isReviewSession: false,
+      startedAt: 1000,
+      completedAt: 2000,
+      stationOrder: [stations1[0].id],
+      stationResults: [
+        {
+          stationId: stations1[0].id,
+          stationTitle: stations1[0].title,
+          imageId: stations1[0].imageId,
+          annotations: stations1[0].annotations,
+          explanation: stations1[0].explanation,
+          questionResults: [
+            {
+              questionId: stations1[0].questions[0].id,
+              prompt: stations1[0].questions[0].prompt,
+              correctAnswer: stations1[0].questions[0].correctAnswer,
+              acceptedAnswers: stations1[0].questions[0].acceptedAnswers,
+              isCorrect: false,
+            },
+          ],
+        },
+      ],
+      correctCount: 0,
+      totalQuestions: 1,
+      score: 0,
+    };
+    await saveCompletedExamSession(sampleSession, db1);
+
+    const exported = await exportAllData(db1);
+    const json = JSON.stringify(exported);
+
+    const db2 = new ChayTramDatabase(`test-backup-2-${Date.now()}`);
+    const stats = await importAllData(json, db2);
+
+    expect(stats.setsCount).toBe(1);
+    expect(stats.stationsCount).toBe(27);
+    expect(stats.imagesCount).toBe(27);
+    expect(stats.sessionsCount).toBe(1);
+
+    expect(await db2.stationSets.toArray()).toEqual(await db1.stationSets.toArray());
+    expect(await db2.stations.orderBy('order').toArray()).toEqual(
+      await db1.stations.orderBy('order').toArray(),
+    );
+    expect(await db2.examSessions.toArray()).toEqual(await db1.examSessions.toArray());
+
+    const img1 = await db1.images.get(stations1[0].imageId!);
+    const img2 = await db2.images.get(stations1[0].imageId!);
+    expect(img2?.mimeType).toBe(img1?.mimeType);
+    expect(img2?.blob.size).toBe(img1?.blob.size);
+
+    await db1.delete();
+    await db2.delete();
+  });
+});
+
+describe('Nhập file .excalidraw và .excalidrawlib', () => {
+  it('báo lỗi rõ ràng với file my-obsidian-library.excalidrawlib rỗng (không crash)', () => {
+    expect(() =>
+      parseExcalidrawJson(emptyObsidianLibRaw, 'my-obsidian-library.excalidrawlib'),
+    ).toThrow(/rỗng/i);
+  });
+
+  it('báo lỗi rõ ràng với JSON hỏng', () => {
+    expect(() => parseExcalidrawJson('{ invalid json', 'broken.excalidraw')).toThrow(
+      /lỗi cú pháp JSON/i,
+    );
+  });
+
+  it('tách mỗi frame trong .excalidraw thành một nhóm và cảnh báo nếu thiếu ảnh', () => {
+    const raw = JSON.stringify({
+      type: 'excalidraw',
+      version: 2,
+      elements: [
+        { id: 'f1', type: 'frame', name: 'Trạm A' },
+        { id: 'r1', type: 'rectangle', frameId: 'f1' },
+        { id: 'img1', type: 'image', frameId: 'f1', fileId: 'missing-file-id' },
+        { id: 'f2', type: 'frame', name: 'Trạm B' },
+        { id: 'e2', type: 'ellipse', frameId: 'f2' },
+      ],
+      files: {},
+    });
+
+    const parsed = parseExcalidrawJson(raw, 'test.excalidraw');
+    expect(parsed.groups).toHaveLength(2);
+    expect(parsed.groups[0].title).toBe('Trạm A');
+    expect(parsed.groups[0].missingImageCount).toBe(1);
+    expect(parsed.groups[1].title).toBe('Trạm B');
+    expect(parsed.warnings.some((w) => w.includes('thiếu dữ liệu'))).toBe(true);
+  });
+});
+
+describe('Chế độ Gõ tay & chọn ngẫu nhiên 1 chi tiết mỗi trạm', () => {
+  it('so khớp đáp án gõ tay theo ngữ nghĩa (không cần từng chữ, nhưng đúng ý nghĩa)', () => {
+    // Khớp không dấu, viết tắt, bỏ từ đệm "bên", sai chính tả nhẹ
+    expect(
+      isTypedAnswerCorrect('  động   mạch giáp trên ', 'Động mạch giáp trên', ['ĐM giáp trên']),
+    ).toBe(true);
+    expect(
+      isTypedAnswerCorrect('dong mach giap tren', 'Động mạch giáp trên'),
+    ).toBe(true);
+    expect(
+      isTypedAnswerCorrect('tm canh ngoai phai', 'Tĩnh mạch cảnh ngoài bên phải'),
+    ).toBe(true);
+    expect(
+      isTypedAnswerCorrect('tk huyet rang duoi', 'Thần kinh huyệt răng dưới'),
+    ).toBe(true);
+    expect(
+      isTypedAnswerCorrect('hach chan buom khau cai', 'Hạch chân bướm khẩu cái'),
+    ).toBe(true);
+    expect(
+      isTypedAnswerCorrect('ống Stenon', 'Động mạch ngang mặt / ống Stenon'),
+    ).toBe(true);
+
+    // Chặt chẽ với các từ khóa giải phẫu đối lập (trên/dưới, trái/phải, ĐM/TM)
+    expect(isTypedAnswerCorrect('', 'Động mạch giáp trên')).toBe(false);
+    expect(isTypedAnswerCorrect('Động mạch môi dưới', 'Động mạch môi trên')).toBe(false);
+    expect(
+      isTypedAnswerCorrect('Tĩnh mạch cảnh ngoài bên trái', 'Tĩnh mạch cảnh ngoài bên phải'),
+    ).toBe(false);
+    expect(isTypedAnswerCorrect('Tĩnh mạch lưỡi', 'Động mạch lưỡi')).toBe(false);
+    expect(isTypedAnswerCorrect('Động mạch khẩu cái bé', 'Động mạch khẩu cái lớn')).toBe(false);
+  });
+
+  it('mỗi trạm chỉ chọn ngẫu nhiên đúng 1 câu hỏi (10 trạm = tổng 10 câu hỏi)', () => {
+    const fakeStations = Array.from({ length: 10 }, (_, i) => ({
+      station: {
+        id: `st-${i}`,
+        setId: 'set-1',
+        order: i,
+        title: `Trạm ${i + 1}`,
+        imageId: null,
+        annotations: [],
+        questions: [],
+        explanation: '',
+        needsReview: false,
+        consecutiveCorrect: 0,
+        createdAt: 0,
+        updatedAt: 0,
+      },
+      questions: Array.from({ length: 7 }, (_, q) => ({
+        question: {
+          id: `st-${i}-q-${q}`,
+          prompt: `Chi tiết số (${q + 1})`,
+          correctAnswer: `Đáp án ${q + 1}`,
+          acceptedAnswers: [],
+          distractors: [],
+        },
+      })),
+    }));
+
+    const picked = pickOneRandomQuestionPerStation(fakeStations);
+    expect(picked).toHaveLength(10);
+    const totalQuestions = picked.reduce((sum, ps) => sum + ps.questions.length, 0);
+    expect(totalQuestions).toBe(10);
+    for (const ps of picked) {
+      expect(ps.questions).toHaveLength(1);
+    }
+  });
+});
+
+describe('Hướng animation đồng bộ theo sơ đồ đường rắn (snakePath)', () => {
+  it('trả đúng hướng trái / xuống / phải cho 10 trạm', () => {
+    // Hàng 1 (phải -> trái): 1->2, 2->3, 3->4 đi sang trái
+    expect(getSnakeTransitionDirection(0, 1, 10)).toBe('left');
+    expect(getSnakeTransitionDirection(1, 2, 10)).toBe('left');
+    expect(getSnakeTransitionDirection(2, 3, 10)).toBe('left');
+    // 4->5 đi xuống hàng 2
+    expect(getSnakeTransitionDirection(3, 4, 10)).toBe('down');
+    // Hàng 2 (trái -> phải): 5->6, 6->7, 7->8 đi sang phải
+    expect(getSnakeTransitionDirection(4, 5, 10)).toBe('right');
+    expect(getSnakeTransitionDirection(5, 6, 10)).toBe('right');
+    expect(getSnakeTransitionDirection(6, 7, 10)).toBe('right');
+    // 8->9 đi xuống hàng 3
+    expect(getSnakeTransitionDirection(7, 8, 10)).toBe('down');
+    // Hàng 3 (phải -> trái): 9->10 đi sang trái
+    expect(getSnakeTransitionDirection(8, 9, 10)).toBe('left');
+  });
+});

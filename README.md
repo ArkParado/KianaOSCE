@@ -1,0 +1,33 @@
+# KianaOSCE — Ôn Thi Chạy Trạm
+
+Ứng dụng web ôn thi chạy trạm (OSPE / OSCE, mỗi trạm 45 giây) thiết kế theo Material Design 3 với font Google Sans, giao diện hoàn toàn bằng tiếng Việt, lưu dữ liệu cục bộ bằng IndexedDB (Dexie), hoạt động offline (PWA) và không cần đăng nhập hay backend.
+
+## Yêu cầu môi trường
+- Node.js 18 trở lên và npm.
+
+## Cài đặt và chạy
+
+```bash
+# 1. Cài đặt thư viện
+npm install
+
+# 2. Chạy môi trường phát triển
+npm run dev
+
+# 3. Đóng gói bản sản xuất (có Service Worker chạy offline)
+npm run build
+npm run preview
+
+# 4. Chạy bộ unit test
+npm test
+```
+
+## Tính năng chính
+- **Quản lý bộ trạm & trạm:** thêm, sửa, xóa, nhân bản, sắp xếp; tải nhiều ảnh cùng lúc thành trạm nháp; đặt mũi tên, số chỉ điểm và ô che nhãn đáp án (lớp phủ riêng, không sửa ảnh gốc); xuất/nhập toàn bộ dữ liệu kèm ảnh ra 1 file `.json`; nhập `.excalidraw` và `.excalidrawlib`.
+- **Chạy trạm:** chọn bộ, số trạm (mặc định 10 câu ngẫu nhiên 1 chi tiết/hình), bật/tắt xáo trộn, tùy chọn chế độ tăng tốc (cho phép bỏ qua thời gian chờ), đếm ngược 3 giây, 45 giây/trạm tính theo mốc thời gian thực (không lệch khi chuyển tab), cảnh báo 10 giây cuối, hoạt ảnh chuyển trạm đồng bộ hướng tiến độ (tôn trọng `prefers-reduced-motion`), chuông Web Audio API, chặn quay lại trạm trước, hủy lượt trả ngay kết quả tạm (không lưu lịch sử).
+- **Ba chế độ thi:**
+  - **Viết giấy (mặc định):** tự chấm Đúng/Sai sau khi hết lượt.
+  - **Gõ tay:** nhập đáp án trực tiếp, tự động chấm theo nghĩa (chấp nhận viết tắt, sai chính tả nhẹ và dấu tiếng Việt, chặt với các cặp đối nghĩa giải phẫu).
+  - **Trắc nghiệm:** 4 lựa chọn xáo trộn với đáp án nhiễu nâng cao cùng nhóm cấu trúc, chấm tự động.
+- **Lịch sử & Ôn lại trạm sai:** lưu lượt đã chấm, biểu đồ điểm theo thời gian, ôn lại trạm sai (rời danh sách sai sau 2 lượt liên tiếp làm đúng toàn bộ).
+- **Bộ trạm mặc định:** tích hợp sẵn bộ Giải phẫu Đầu Mặt Cổ (27 hình ảnh đã cắt nền, gồm 14 trạm sẵn sàng có đáp án và 13 trạm nháp).

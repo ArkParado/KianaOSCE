@@ -1,0 +1,24 @@
+# Dependencies & build output
+node_modules/
+dist/
+dist-ssr/
+*.local
+*.tsbuildinfo
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+Thumbs.db
+
+# Raw reference source files (already optimized into public/)
+/Drawing 2026-12-22 17.41.35.excalidraw.pdf
+/Ôn tập thực hành.pdf
+/95af7aea-332d-4ddc-accc-6a18965be9a7.jpg
