@@ -228,27 +228,27 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
   ) => {
     const baseOffset = questionOffsets[stationIdx] ?? stationIdx;
     return (
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_410px] items-center h-full">
-        {/* Tờ giấy giữa: Ảnh */}
-        <div className="paper-sheet-lg flex h-full min-h-[42vh] lg:min-h-[78vh] items-center justify-center rounded-[28px] p-3 sm:p-5">
+      <div className="exam-stage-card rounded-[24px] overflow-hidden flex flex-col lg:rounded-none lg:overflow-visible lg:grid lg:gap-5 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_410px] lg:items-center lg:h-full">
+        {/* Tờ giấy giữa (trên mobile là nửa trên của thẻ gộp): Ảnh */}
+        <div className="exam-sub-card flex items-center justify-center p-2.5 sm:p-4 lg:h-full lg:min-h-[78vh] lg:rounded-[28px] lg:p-5">
           <StationImageView
             imageId={prepared.station.imageId}
             annotations={prepared.station.annotations}
             revealMasks={false}
-            maxHeightClass="max-h-[55vh] lg:max-h-[72vh]"
+            maxHeightClass="max-h-[38vh] sm:max-h-[46vh] lg:max-h-[72vh]"
             alt="Hình ảnh trạm thi"
           />
         </div>
 
-        {/* Tờ giấy phải: Đáp án / Câu hỏi */}
-        <div className="paper-sheet-lg rounded-[28px] p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+        {/* Tờ giấy phải (trên mobile là nửa dưới ngay sau đường kẻ ngang): Đáp án / Câu hỏi */}
+        <div className="exam-sub-card border-t border-[var(--md-sys-color-outline-variant)] p-3.5 sm:p-5 space-y-3 lg:border-t-0 lg:rounded-[28px] lg:p-6 lg:space-y-4 lg:max-h-[82vh] lg:overflow-y-auto">
           {prepared.questions.map((pq, qIdx) => {
             const globalQuestionNumber = baseOffset + qIdx + 1;
             return (
-              <div key={pq.question.id} className="space-y-3.5">
+              <div key={pq.question.id} className="space-y-2.5 sm:space-y-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <span
-                    className="inline-block rounded-full bg-[var(--md-sys-color-primary-container)] px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider text-[var(--md-sys-color-on-primary-container)]"
+                    className="inline-block rounded-full bg-[var(--md-sys-color-primary-container)] px-3 py-0.5 sm:px-3.5 sm:py-1 text-xs font-extrabold uppercase tracking-wider text-[var(--md-sys-color-on-primary-container)]"
                     data-testid="question-badge"
                   >
                     Câu {globalQuestionNumber}
@@ -262,13 +262,13 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
                   </span>
                 </div>
 
-                <p className="text-base sm:text-lg lg:text-xl font-bold text-[var(--md-sys-color-on-surface)] leading-snug">
+                <p className="text-[15px] sm:text-lg lg:text-xl font-bold text-[var(--md-sys-color-on-surface)] leading-snug">
                   {pq.question.prompt || `Trả lời câu hỏi số ${globalQuestionNumber}`}
                 </p>
 
                 {/* Chế độ Gõ tay */}
                 {config.mode === 'typing' && (
-                  <div className="pt-1">
+                  <div className="pt-0.5 sm:pt-1">
                     <input
                       type="text"
                       disabled={!interactive}
@@ -278,14 +278,14 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
                       placeholder="Nhập câu trả lời của bạn..."
                       autoComplete="off"
                       spellCheck={false}
-                      className="w-full rounded-2xl border-2 border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-4 py-3.5 text-base sm:text-lg font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[var(--md-sys-color-primary)] focus:bg-white focus:outline-none disabled:opacity-70"
+                      className="w-full rounded-2xl border-2 border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-3.5 py-2.5 sm:px-4 sm:py-3.5 text-sm sm:text-lg font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[var(--md-sys-color-primary)] focus:bg-white focus:outline-none disabled:opacity-70"
                     />
                   </div>
                 )}
 
                 {/* Chế độ Trắc nghiệm */}
                 {config.mode === 'mcq' && pq.choices && (
-                  <div className="space-y-2.5 pt-1">
+                  <div className="space-y-2 sm:space-y-2.5 pt-0.5 sm:pt-1">
                     {pq.choices.map((choice, cIdx) => {
                       const selected = mcqSelections[pq.question.id] === choice;
                       return (
@@ -294,7 +294,7 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
                           type="button"
                           disabled={!interactive}
                           onClick={() => selectMcqOption(pq.question.id, choice)}
-                          className={`relative overflow-hidden flex w-full items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left text-sm sm:text-base font-semibold transition cursor-pointer ${
+                          className={`relative overflow-hidden flex w-full items-center gap-2.5 sm:gap-3 rounded-2xl border-2 px-3 py-2.5 sm:px-4 sm:py-3 text-left text-sm sm:text-base font-semibold transition cursor-pointer ${
                             selected
                               ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-md'
                               : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-slate-800 hover:border-[var(--md-sys-color-primary)] hover:bg-[var(--md-sys-color-primary-container)]/40'
@@ -302,7 +302,7 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
                         >
                           <md-ripple />
                           <span
-                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
+                            className={`flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
                               selected
                                 ? 'bg-white text-[var(--md-sys-color-primary)]'
                                 : 'bg-slate-200 text-slate-700'
@@ -407,57 +407,110 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
   );
 
   return (
-    <div className="flex min-h-screen w-full items-center justify-center p-3 sm:p-5 lg:p-7">
-      {/* 3 tờ giấy thi đổ bóng trực tiếp trên nền blueprint (không khung kính mờ) */}
+    <div className="flex min-h-screen w-full items-start lg:items-center justify-center p-2.5 sm:p-5 lg:p-7">
+      {/* Desktop: 3 tờ giấy thi; Mobile: Thanh trạng thái + thời gian gọn ở trên -> Thẻ gộp Hình & Trả lời -> Tiến độ ở dưới */}
       <div className="w-full max-w-[1680px]">
-        <div className="grid gap-5 lg:grid-cols-[265px_minmax(0,1fr)] xl:grid-cols-[285px_minmax(0,1fr)] items-stretch">
-          {/* CỘT TRÁI: Tờ giấy Bảng trạng thái */}
-          <aside className="paper-sheet-lg flex flex-col justify-between gap-5 rounded-[28px] p-5">
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-1.5 lg:block lg:space-y-1.5">
-                <h2 className="text-xs font-extrabold uppercase tracking-widest text-[var(--md-sys-color-on-surface-variant)]">
-                  Bảng trạng thái
-                </h2>
-                <div className="flex flex-wrap gap-1.5">
-                  <span className="inline-block rounded-full bg-[var(--md-sys-color-secondary-container)] px-3 py-1 text-xs font-bold text-[var(--md-sys-color-on-secondary-container)]">
-                    Chế độ {modeLabel}
-                  </span>
-                  {config.fastMode && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
-                      <FastForward className="h-3 w-3" />
-                      Tăng tốc
+        <div className="grid gap-3 sm:gap-4 lg:gap-5 lg:grid-cols-[265px_minmax(0,1fr)] xl:grid-cols-[285px_minmax(0,1fr)] items-stretch">
+          {/* CỘT TRÁI (Desktop) / KHỐI TRẠNG THÁI + THỜI GIAN GỌN (Mobile) */}
+          <aside className="paper-sheet-lg flex flex-col justify-between gap-2.5 lg:gap-5 rounded-[24px] lg:rounded-[28px] p-3 sm:p-4 lg:p-5">
+            <div className="space-y-2.5 lg:space-y-4">
+              {/* Header + nút nhanh trên mobile */}
+              <div className="flex items-center justify-between gap-2 lg:block lg:space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 lg:block lg:space-y-1.5 min-w-0">
+                  <h2 className="hidden lg:block text-xs font-extrabold uppercase tracking-widest text-[var(--md-sys-color-on-surface-variant)]">
+                    Bảng trạng thái
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-block rounded-full bg-[var(--md-sys-color-secondary-container)] px-2.5 py-0.5 sm:px-3 sm:py-1 text-[11px] sm:text-xs font-bold text-[var(--md-sys-color-on-secondary-container)]">
+                      {modeLabel}
                     </span>
-                  )}
+                    {config.fastMode && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 sm:px-2.5 sm:py-1 text-[11px] sm:text-xs font-bold text-amber-900">
+                        <FastForward className="h-3 w-3" />
+                        Tăng tốc
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Nút Chuông & Hủy lượt gọn trên mobile */}
+                <div className="flex items-center gap-1.5 shrink-0 lg:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setMuted((v) => !v)}
+                    aria-label={muted ? 'Bật tiếng chuông' : 'Tắt tiếng chuông'}
+                    title={muted ? 'Chuông tắt' : 'Chuông bật'}
+                    className="relative overflow-hidden flex h-8 w-8 items-center justify-center rounded-full bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] cursor-pointer"
+                  >
+                    <md-ripple />
+                    {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAbortConfirm(true)}
+                    className="relative overflow-hidden inline-flex h-8 items-center gap-1 rounded-full border border-[var(--md-sys-color-error)] px-2.5 text-xs font-bold text-[var(--md-sys-color-error)] cursor-pointer"
+                  >
+                    <md-ripple />
+                    <XCircle className="h-3.5 w-3.5" />
+                    <span>Hủy lượt</span>
+                  </button>
                 </div>
               </div>
 
-              {/* Khối thời gian */}
+              {/* Khối thời gian: gọn nằm ngang trên mobile, dọc lớn trên desktop */}
               <div
-                className={`rounded-2xl p-4 text-center transition-colors shadow-sm ${
+                className={`rounded-2xl px-3.5 py-2.5 lg:p-4 transition-colors shadow-sm ${
                   timeline.isWarning
                     ? 'bg-[var(--md-sys-color-error)] text-[var(--md-sys-color-on-error)]'
                     : 'bg-slate-900 text-white'
                 }`}
               >
-                <div className="flex items-center justify-center gap-1.5 text-xs font-semibold uppercase tracking-wider opacity-85">
-                  <Clock className="h-3.5 w-3.5" />
-                  Thời gian còn lại
-                </div>
-                <div
-                  className={`mt-1 text-4xl sm:text-5xl font-black tabular-nums tracking-tight ${
-                    timeline.isWarning ? 'animate-pulse' : ''
-                  }`}
-                  data-testid="exam-timer"
-                >
-                  {formatRemainingSeconds(timeline.remainingMs)}
-                </div>
-                <div className="mt-3">
-                  <MdProgress value={remainingRatio} warning={timeline.isWarning} />
+                <div className="flex items-center justify-between gap-3 lg:block lg:text-center">
+                  <div className="min-w-0 flex-1 space-y-1.5 lg:space-y-0">
+                    <div className="flex items-center lg:justify-center gap-1.5 text-[11px] sm:text-xs font-semibold uppercase tracking-wider opacity-85">
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                      <span>Thời gian còn lại</span>
+                    </div>
+                    <div className="lg:hidden">
+                      <MdProgress value={remainingRatio} warning={timeline.isWarning} />
+                    </div>
+                  </div>
+                  <div
+                    className={`text-3xl sm:text-4xl lg:mt-1 lg:text-5xl font-black tabular-nums tracking-tight shrink-0 ${
+                      timeline.isWarning ? 'animate-pulse' : ''
+                    }`}
+                    data-testid="exam-timer"
+                  >
+                    {formatRemainingSeconds(timeline.remainingMs)}
+                  </div>
+                  <div className="hidden lg:block lg:mt-3">
+                    <MdProgress value={remainingRatio} warning={timeline.isWarning} />
+                  </div>
                 </div>
               </div>
 
-              {/* Khối sơ đồ đếm số trạm dạng đường rắn (giống hình mẫu) */}
-              <div className="rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] p-3.5 space-y-3">
+              {/* Nút tăng tốc gọn trên mobile */}
+              {config.fastMode && (
+                <div className="lg:hidden">
+                  <button
+                    type="button"
+                    disabled={timeline.phase !== 'station'}
+                    onClick={handleFastSkip}
+                    className="relative overflow-hidden flex w-full items-center justify-center gap-1.5 rounded-full bg-[var(--md-sys-color-primary)] py-2 px-4 text-xs sm:text-sm font-bold text-[var(--md-sys-color-on-primary)] shadow-xs transition disabled:opacity-50 cursor-pointer"
+                  >
+                    <md-ripple />
+                    <FastForward className="h-3.5 w-3.5" />
+                    <span>
+                      {timeline.stationIndex >= config.stations.length - 1
+                        ? 'Hoàn thành ngay'
+                        : 'Chuyển trạm ngay'}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {/* Khối sơ đồ tiến độ trạm trên DESKTOP */}
+              <div className="hidden lg:block rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] p-3.5 space-y-3">
                 <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wide text-[var(--md-sys-color-on-surface-variant)]">
                   <span>Tiến độ trạm</span>
                   <span className="text-sm font-black text-slate-900 tabular-nums">
@@ -472,8 +525,8 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
               </div>
             </div>
 
-            {/* Nút điều khiển Material Design 3 */}
-            <div className="flex flex-col gap-2.5 pt-1">
+            {/* Nút điều khiển Material Design 3 trên DESKTOP */}
+            <div className="hidden lg:flex flex-col gap-2.5 pt-1">
               {config.fastMode && (
                 <MdButton
                   variant="filled"
@@ -490,7 +543,7 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
                 </MdButton>
               )}
 
-              <div className="flex flex-row lg:flex-col gap-2.5">
+              <div className="flex flex-col gap-2.5">
                 <MdButton
                   variant="tonal"
                   onClick={() => setMuted((v) => !v)}
@@ -519,7 +572,7 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
             </div>
           </aside>
 
-          {/* CỘT GIỮA + PHẢI: Tờ giấy Ảnh & Đáp án */}
+          {/* CỘT GIỮA + PHẢI (Desktop) / THẺ GỘP HÌNH & PHẦN TRẢ LỜI (Mobile) */}
           <div className="min-w-0 overflow-hidden">
             {timeline.phase === 'transition' && nextStation && timeline.nextStationIndex !== null ? (
               <div className="relative overflow-hidden" data-transition-dir={transitionDirection}>
@@ -538,6 +591,22 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
                 </div>
               )
             )}
+          </div>
+
+          {/* KHỐI TIẾN ĐỘ TRẠM Ở DƯỚI CÙNG TRÊN MOBILE */}
+          <div className="lg:hidden paper-sheet-lg rounded-[24px] p-3.5 sm:p-4 space-y-2.5">
+            <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wide text-[var(--md-sys-color-on-surface-variant)]">
+              <span>Tiến độ trạm</span>
+              <span className="text-sm font-black text-slate-900 tabular-nums">
+                {currentStationIndex + 1} / {config.stations.length}
+              </span>
+            </div>
+            <div className="max-w-[230px] mx-auto">
+              <StationSnakeTracker
+                total={config.stations.length}
+                currentIndex={currentStationIndex}
+              />
+            </div>
           </div>
         </div>
       </div>

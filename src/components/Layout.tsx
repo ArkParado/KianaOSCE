@@ -49,44 +49,44 @@ export const Layout: React.FC<LayoutProps> = ({
               </div>
             </div>
 
-            <nav className="flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-surface-container)] p-1 w-full sm:w-auto border border-[var(--md-sys-color-outline-variant)]">
+            <nav className="flex items-center gap-1 sm:gap-1.5 rounded-full bg-[var(--md-sys-color-surface-container)] p-1 w-full sm:w-auto border border-[var(--md-sys-color-outline-variant)]">
               <button
                 type="button"
                 onClick={() => onSelectTab('exam')}
-                className={`relative overflow-hidden flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                className={`relative overflow-hidden flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition cursor-pointer ${
                   activeTab === 'exam'
                     ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-xs'
                     : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
                 }`}
               >
                 <md-ripple />
-                <Play className="h-4 w-4" />
+                <Play className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                 Chạy trạm
               </button>
               <button
                 type="button"
                 onClick={() => onSelectTab('manage')}
-                className={`relative overflow-hidden flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                className={`relative overflow-hidden flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition cursor-pointer ${
                   activeTab === 'manage'
                     ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-xs'
                     : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
                 }`}
               >
                 <md-ripple />
-                <FolderKanban className="h-4 w-4" />
+                <FolderKanban className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                 Bộ trạm
               </button>
               <button
                 type="button"
                 onClick={() => onSelectTab('history')}
-                className={`relative overflow-hidden flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                className={`relative overflow-hidden flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition cursor-pointer ${
                   activeTab === 'history'
                     ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-xs'
                     : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
                 }`}
               >
                 <md-ripple />
-                <History className="h-4 w-4" />
+                <History className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                 Lịch sử
               </button>
             </nav>

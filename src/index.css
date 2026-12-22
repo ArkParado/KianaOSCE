@@ -91,6 +91,39 @@
     0 28px 54px -14px rgba(4, 12, 38, 0.34);
 }
 
+/* Mobile (< 1024px): gộp Hình và Phần trả lời chung 1 tờ giấy; Desktop (>= 1024px): tách 2 tờ giấy riêng */
+.exam-stage-card {
+  background-color: var(--md-sys-color-surface);
+  border: 1px solid #d5d9e2;
+  box-shadow:
+    0 4px 8px rgba(8, 22, 58, 0.16),
+    0 14px 30px rgba(8, 22, 58, 0.26),
+    0 28px 54px -14px rgba(4, 12, 38, 0.34);
+}
+
+.exam-sub-card {
+  background-color: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+@media (min-width: 1024px) {
+  .exam-stage-card {
+    background-color: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .exam-sub-card {
+    background-color: var(--md-sys-color-surface);
+    border: 1px solid #d5d9e2;
+    box-shadow:
+      0 4px 8px rgba(8, 22, 58, 0.16),
+      0 14px 30px rgba(8, 22, 58, 0.26),
+      0 28px 54px -14px rgba(4, 12, 38, 0.34);
+  }
+}
+
 /* Animation chuyển trạm khớp hướng tiến độ đường rắn:
    - Đi sang TRÁI (1->2->3->4, 9->10): trạm cũ trôi sang phải, trạm mới trượt vào từ bên trái
    - Đi sang PHẢI (5->6->7->8): trạm cũ trôi sang trái, trạm mới trượt vào từ bên phải
