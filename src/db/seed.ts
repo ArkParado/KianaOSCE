@@ -281,7 +281,9 @@ const DEFAULT_STATIONS: DefaultStationSpec[] = [
 async function fetchImageBlobOrFallback(path: string, fallbackTitle: string): Promise<Blob> {
   if (typeof window !== 'undefined' && typeof fetch === 'function') {
     try {
-      const res = await fetch(path);
+      const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+      const resolvedPath = `${base}/${path.replace(/^\//, '')}`;
+      const res = await fetch(resolvedPath);
       if (res.ok) {
         return await res.blob();
       }

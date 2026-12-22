@@ -66,7 +66,7 @@
 
 .app-blueprint-bg {
   background-color: #0b5ed7;
-  background-image: url('/bg-blueprint.jpg');
+  background-image: url('./assets/bg-blueprint.jpg');
   background-size: cover;
   background-position: center;
   background-attachment: fixed;

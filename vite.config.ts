@@ -3,7 +3,10 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const base = process.env.VITE_BASE_PATH || '/';
+
 export default defineConfig({
+  base,
   plugins: [
     react(),
     tailwindcss(),
@@ -14,6 +17,8 @@ export default defineConfig({
         name: 'Ôn Thi Chạy Trạm',
         short_name: 'Chạy Trạm',
         description: 'Ứng dụng ôn thi chạy trạm offline',
+        start_url: base,
+        scope: base,
         theme_color: '#0f172a',
         background_color: '#f8fafc',
         display: 'standalone',

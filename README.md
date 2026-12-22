@@ -2,10 +2,17 @@
 
 Ứng dụng web ôn thi chạy trạm (OSPE / OSCE, mỗi trạm 45 giây) thiết kế theo Material Design 3 với font Google Sans, giao diện hoàn toàn bằng tiếng Việt, lưu dữ liệu cục bộ bằng IndexedDB (Dexie), hoạt động offline (PWA) và không cần đăng nhập hay backend.
 
-## Yêu cầu môi trường
-- Node.js 18 trở lên và npm.
+## Chạy trực tiếp trên trình duyệt (GitHub Pages)
 
-## Cài đặt và chạy
+Truy cập ngay tại: **https://arkparado.github.io/KianaOSCE/**
+
+- Không cần cài đặt, mở trực tiếp trên laptop, điện thoại hoặc máy chiếu.
+- Sau lần tải đầu tiên, ứng dụng tự động lưu đệm (PWA) và có thể sử dụng hoàn toàn offline; mọi bộ trạm, ảnh và lịch sử thi được lưu cục bộ trong trình duyệt của bạn.
+
+## Cài đặt và chạy (dành cho phát triển)
+
+### Yêu cầu môi trường
+- Node.js 18 trở lên và npm.
 
 ```bash
 # 1. Cài đặt thư viện
