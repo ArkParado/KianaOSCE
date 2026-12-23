@@ -160,7 +160,7 @@ export const SnowfallOverlay: React.FC<SnowfallOverlayProps> = ({ enabled }) => 
       ref={canvasRef}
       data-testid="snowfall-canvas"
       aria-hidden="true"
-      className="fixed inset-0 z-20 pointer-events-none"
+      className="fixed inset-0 z-[5] pointer-events-none"
     />
   );
 };

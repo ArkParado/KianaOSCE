@@ -35,6 +35,23 @@ export default defineConfig({
       workbox: {
         maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,webp,gif,ico,woff2}'],
+        globIgnores: ['clawd-gifs/**'],
+        runtimeCaching: [
+          {
+            urlPattern: /clawd-gifs\/.*\.gif$/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'clawd-gifs-cache',
+              expiration: {
+                maxEntries: 120,
+                maxAgeSeconds: 7 * 24 * 60 * 60,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
       },
     }),
   ],

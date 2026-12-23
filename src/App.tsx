@@ -10,12 +10,22 @@ import { ExamRunnerPage, type ExamRunOutput } from './pages/ExamRunnerPage';
 import { ExamGradingPage } from './pages/ExamGradingPage';
 import { ManageSetsPage } from './pages/ManageSetsPage';
 import { HistoryPage } from './pages/HistoryPage';
+import { OnlineArenaPage } from './online/OnlineArenaPage';
+import { normalizeRoomCode } from './shared/onlineProtocol';
 
 const TAB_INDEX: Record<NavTab, number> = {
   exam: 0,
-  manage: 1,
-  history: 2,
+  online: 1,
+  manage: 2,
+  history: 3,
 };
+
+function readInitialRoomCodeFromUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('room');
+  return raw ? normalizeRoomCode(raw) : '';
+}
 
 const THEME_STORAGE_KEY = 'kianaosce_theme_v1';
 const SNOW_STORAGE_KEY = 'kianaosce_snow_v1';
@@ -45,7 +55,15 @@ export const App: React.FC = () => {
   const [snowEnabled, setSnowEnabled] = useState<boolean>(() =>
     readInitialSnow(readInitialTheme()),
   );
-  const [activeTab, setActiveTab] = useState<NavTab>('exam');
+  const [initialRoomCode] = useState<string>(() => readInitialRoomCodeFromUrl());
+  const [activeTab, setActiveTab] = useState<NavTab>(() =>
+    readInitialRoomCodeFromUrl() ? 'online' : 'exam',
+  );
+  const [onlineFullscreen, setOnlineFullscreen] = useState<boolean>(false);
+  const [onlineInRoom, setOnlineInRoom] = useState<boolean>(false);
+  const [onlineEverOpened, setOnlineEverOpened] = useState<boolean>(() =>
+    Boolean(readInitialRoomCodeFromUrl()),
+  );
   const [tabDirection, setTabDirection] = useState<'left' | 'right' | 'none'>('none');
   const [activeExam, setActiveExam] = useState<ActiveExamConfig | null>(null);
   const [gradingOutput, setGradingOutput] = useState<ExamRunOutput | null>(null);
@@ -103,6 +121,9 @@ export const App: React.FC = () => {
 
   const handleSelectTab = (nextTab: NavTab) => {
     if (nextTab === activeTab) return;
+    if (nextTab === 'online') {
+      setOnlineEverOpened(true);
+    }
     setTabDirection(TAB_INDEX[nextTab] > TAB_INDEX[activeTab] ? 'right' : 'left');
     setActiveTab(nextTab);
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -241,7 +262,12 @@ export const App: React.FC = () => {
   return (
     <>
       {loadingOverlay}
-      <Layout activeTab={activeTab} onSelectTab={handleSelectTab} {...sharedThemeProps}>
+      <Layout
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        {...sharedThemeProps}
+        hideNav={activeTab === 'online' && onlineFullscreen}
+      >
         <div key={activeTab} className={tabAnimClass} data-tab-panel={activeTab}>
           {activeTab === 'exam' && (
             <ExamSetupPage
@@ -252,6 +278,21 @@ export const App: React.FC = () => {
           {activeTab === 'manage' && <ManageSetsPage />}
           {activeTab === 'history' && <HistoryPage />}
         </div>
+        {/* Giữ kết nối WebSocket phòng Online sống khi thí sinh ngó qua tab Lịch sử/Bộ trạm lúc đang ở Lobby */}
+        {(activeTab === 'online' || onlineInRoom || onlineEverOpened) && (
+          <div
+            className={activeTab === 'online' ? tabAnimClass : 'hidden'}
+            data-tab-panel={activeTab === 'online' ? 'online' : 'online-background'}
+          >
+            <OnlineArenaPage
+              initialRoomCode={initialRoomCode}
+              snowEnabled={snowEnabled}
+              onToggleSnow={handleToggleSnow}
+              onActiveFullscreenChange={setOnlineFullscreen}
+              onRoomConnectedChange={setOnlineInRoom}
+            />
+          </div>
+        )}
       </Layout>
     </>
   );

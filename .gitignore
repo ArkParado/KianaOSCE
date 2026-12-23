@@ -1,9 +1,15 @@
 # Dependencies & build output
 node_modules/
+.wrangler/
 dist/
 dist-ssr/
+worker/dist-worker/
 *.local
 *.tsbuildinfo
+
+# Local QA reports & screenshots
+/QA_RETEST_REPORT.md
+/screenshots/
 
 # Logs
 npm-debug.log*

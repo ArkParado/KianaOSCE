@@ -7,12 +7,15 @@ import { ClawdMascot } from './ClawdMascot';
 
 interface StationImageViewProps {
   imageId: string | null;
+  /** Cho phép truyền trực tiếp URL ảnh tĩnh (dùng cho chế độ Thi đấu Online không cần lưu Blob IndexedDB) */
+  directSrc?: string | null;
   annotations: ImageAnnotation[];
   revealMasks: boolean;
   maxHeightClass?: string;
   alt?: string;
   enableZoom?: boolean;
   lightboxHeaderExtra?: React.ReactNode;
+  lightboxFooterExtra?: React.ReactNode;
 }
 
 const MIN_SCALE = 1;
@@ -154,6 +157,10 @@ interface ImageZoomLightboxProps {
   annotations: ImageAnnotation[];
   revealMasks: boolean;
   headerExtra?: React.ReactNode;
+  footerExtra?: React.ReactNode;
+  initialScale?: number;
+  initialOffset?: { x: number; y: number };
+  onViewChange?: (scale: number, offset: { x: number; y: number }) => void;
   onClose: () => void;
 }
 
@@ -164,20 +171,28 @@ const ImageZoomLightbox: React.FC<ImageZoomLightboxProps> = ({
   annotations,
   revealMasks,
   headerExtra,
+  footerExtra,
+  initialScale = 1,
+  initialOffset = { x: 0, y: 0 },
+  onViewChange,
   onClose,
 }) => {
   const markerId = useId();
   const stageRef = useRef<HTMLDivElement | null>(null);
   const imgWrapRef = useRef<HTMLDivElement | null>(null);
 
-  const [scale, setScale] = useState<number>(1);
-  const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [scale, setScale] = useState<number>(initialScale);
+  const [offset, setOffset] = useState<{ x: number; y: number }>(initialOffset);
   const [isDragging, setIsDragging] = useState<boolean>(false);
 
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
   const offsetRef = useRef(offset);
   offsetRef.current = offset;
+
+  useEffect(() => {
+    onViewChange?.(scale, offset);
+  }, [scale, offset, onViewChange]);
 
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchStartRef = useRef<{
@@ -250,11 +265,11 @@ const ImageZoomLightbox: React.FC<ImageZoomLightboxProps> = ({
   );
 
   const handleZoomIn = useCallback(() => {
-    zoomToAtPoint(scaleRef.current + 0.5);
+    zoomToAtPoint(scaleRef.current + 0.75);
   }, [zoomToAtPoint]);
 
   const handleZoomOut = useCallback(() => {
-    zoomToAtPoint(scaleRef.current - 0.5);
+    zoomToAtPoint(scaleRef.current - 0.75);
   }, [zoomToAtPoint]);
 
   const handleReset = useCallback(() => {
@@ -435,12 +450,14 @@ const ImageZoomLightbox: React.FC<ImageZoomLightboxProps> = ({
       className="fixed inset-0 z-[60] flex flex-col bg-slate-950/92 text-white select-none"
     >
       {/* Thanh điều khiển nổi phía trên */}
-      <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2.5 sm:px-5 sm:py-3 bg-slate-950/75 border-b border-white/10">
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-5 sm:py-3 bg-slate-950/85 border-b border-white/10">
         <div className="flex items-center gap-2 min-w-0">
           {headerExtra}
-          <span className="hidden sm:inline truncate text-xs font-semibold text-slate-300">
-            {alt}
-          </span>
+          {!headerExtra && (
+            <span className="hidden sm:inline truncate text-xs font-semibold text-slate-300">
+              {alt}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
@@ -535,10 +552,16 @@ const ImageZoomLightbox: React.FC<ImageZoomLightboxProps> = ({
         </div>
       </div>
 
-      {/* Gợi ý thao tác gọn dưới cùng */}
-      <div className="pointer-events-none px-4 py-2 text-center text-[11px] sm:text-xs font-medium text-slate-300/90 bg-slate-950/60 border-t border-white/10">
-        Cuộn chuột hoặc chụm 2 ngón để phóng to (tới 500%) • Kéo để soi chi tiết • Nhấn đúp để phóng nhanh
-      </div>
+      {/* Thanh thao tác / chọn đáp án nhanh dưới cùng */}
+      {footerExtra ? (
+        <div className="relative z-10 px-3 py-2.5 sm:px-5 bg-slate-950/90 border-t border-white/15">
+          {footerExtra}
+        </div>
+      ) : (
+        <div className="pointer-events-none px-4 py-2 text-center text-[11px] sm:text-xs font-medium text-slate-300/90 bg-slate-950/60 border-t border-white/10">
+          Cuộn chuột hoặc chụm 2 ngón để phóng to (tới 500%) • Kéo để soi chi tiết • Nhấn đúp để phóng nhanh
+        </div>
+      )}
     </div>,
     document.body,
   );
@@ -546,24 +569,40 @@ const ImageZoomLightbox: React.FC<ImageZoomLightboxProps> = ({
 
 export const StationImageView: React.FC<StationImageViewProps> = ({
   imageId,
+  directSrc = null,
   annotations,
   revealMasks,
   maxHeightClass = 'max-h-[60vh]',
   alt = 'Hình ảnh trạm thi',
   enableZoom = true,
   lightboxHeaderExtra,
+  lightboxFooterExtra,
 }) => {
   const inlineMarkerId = useId();
-  const imageUrl = useImageUrl(imageId);
+  const blobUrl = useImageUrl(directSrc ? null : imageId);
+  const imageUrl = directSrc || blobUrl;
   const [dims, setDims] = useState<{ w: number; h: number }>({ w: 800, h: 500 });
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  // Ghi nhớ mức zoom & vị trí soi trong cùng 1 trạm để đóng mở lại không bị reset về 100%
+  const savedViewRef = useRef<{ scale: number; offset: { x: number; y: number } }>({
+    scale: 1,
+    offset: { x: 0, y: 0 },
+  });
 
-  // Tự động đóng chế độ phóng to nếu chuyển sang ảnh trạm khác hoặc tắt zoom
+  // Tự động đóng chế độ phóng to và reset vùng soi khi chuyển sang ảnh trạm khác
   useEffect(() => {
     setLightboxOpen(false);
-  }, [imageId, enableZoom]);
+    savedViewRef.current = { scale: 1, offset: { x: 0, y: 0 } };
+  }, [imageId, directSrc, enableZoom]);
 
-  if (!imageId) {
+  const handleLightboxViewChange = useCallback(
+    (nextScale: number, nextOffset: { x: number; y: number }) => {
+      savedViewRef.current = { scale: nextScale, offset: nextOffset };
+    },
+    [],
+  );
+
+  if (!imageId && !directSrc) {
     return (
       <div className="flex h-48 w-full items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-100 text-sm text-slate-500">
         Trạm này chưa có hình ảnh
@@ -631,7 +670,7 @@ export const StationImageView: React.FC<StationImageViewProps> = ({
               className="absolute bottom-2 right-2 z-10 inline-flex items-center gap-1.5 rounded-full bg-slate-900/90 px-2.5 py-1.5 text-[11px] sm:text-xs font-bold text-white shadow-md transition group-hover:bg-[var(--md-sys-color-primary)] hover:bg-[var(--md-sys-color-primary)] cursor-pointer"
             >
               <ZoomIn className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Soi ảnh</span>
+              <span>Soi ảnh</span>
             </button>
           )}
         </div>
@@ -645,6 +684,10 @@ export const StationImageView: React.FC<StationImageViewProps> = ({
           annotations={annotations}
           revealMasks={revealMasks}
           headerExtra={lightboxHeaderExtra}
+          footerExtra={lightboxFooterExtra}
+          initialScale={savedViewRef.current.scale}
+          initialOffset={savedViewRef.current.offset}
+          onViewChange={handleLightboxViewChange}
           onClose={() => setLightboxOpen(false)}
         />
       )}

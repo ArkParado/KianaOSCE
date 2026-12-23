@@ -66,6 +66,7 @@ interface MdButtonProps {
   type?: 'button' | 'submit' | 'reset';
   children: React.ReactNode;
   ariaLabel?: string;
+  'data-testid'?: string;
 }
 
 export const MdButton: React.FC<MdButtonProps> = ({
@@ -77,6 +78,7 @@ export const MdButton: React.FC<MdButtonProps> = ({
   type = 'button',
   children,
   ariaLabel,
+  'data-testid': dataTestId,
 }) => {
   const handleClick = () => {
     if (disabled) return;
@@ -92,6 +94,7 @@ export const MdButton: React.FC<MdButtonProps> = ({
         className={className}
         style={style}
         aria-label={ariaLabel}
+        data-testid={dataTestId}
       >
         <span className="inline-flex items-center justify-center gap-2">{children}</span>
       </md-filled-tonal-button>
@@ -106,6 +109,7 @@ export const MdButton: React.FC<MdButtonProps> = ({
         className={className}
         style={style}
         aria-label={ariaLabel}
+        data-testid={dataTestId}
       >
         <span className="inline-flex items-center justify-center gap-2">{children}</span>
       </md-outlined-button>
@@ -120,6 +124,7 @@ export const MdButton: React.FC<MdButtonProps> = ({
         className={className}
         style={style}
         aria-label={ariaLabel}
+        data-testid={dataTestId}
       >
         <span className="inline-flex items-center justify-center gap-2">{children}</span>
       </md-text-button>
@@ -133,6 +138,7 @@ export const MdButton: React.FC<MdButtonProps> = ({
       className={className}
       style={style}
       aria-label={ariaLabel}
+      data-testid={dataTestId}
     >
       <span className="inline-flex items-center justify-center gap-2">{children}</span>
     </md-filled-button>

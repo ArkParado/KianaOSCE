@@ -36,6 +36,7 @@ jobs:
       - name: Build for GitHub Pages
         env:
           VITE_BASE_PATH: /KianaOSCE/
+          VITE_ONLINE_SERVER_URL: https://kiana-osce-room-worker.arkparado.workers.dev
         run: npm run build
 
       - name: Setup Pages
