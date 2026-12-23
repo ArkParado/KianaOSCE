@@ -291,9 +291,9 @@ describe('Xuất và nhập toàn bộ dữ liệu (backup)', () => {
     const db2 = new ChayTramDatabase(`test-backup-2-${Date.now()}`);
     const stats = await importAllData(json, db2);
 
-    expect(stats.setsCount).toBe(1);
-    expect(stats.stationsCount).toBe(27);
-    expect(stats.imagesCount).toBe(27);
+    expect(stats.setsCount).toBe(2);
+    expect(stats.stationsCount).toBe(46);
+    expect(stats.imagesCount).toBe(46);
     expect(stats.sessionsCount).toBe(1);
 
     expect(await db2.stationSets.toArray()).toEqual(await db1.stationSets.toArray());
@@ -369,6 +369,9 @@ describe('Chế độ Gõ tay & chọn ngẫu nhiên 1 chi tiết mỗi trạm',
     expect(
       isTypedAnswerCorrect('ống Stenon', 'Động mạch ngang mặt / ống Stenon'),
     ).toBe(true);
+    expect(isTypedAnswerCorrect('Lồi cầu XHD', 'Lồi cầu xương hàm dưới')).toBe(true);
+    expect(isTypedAnswerCorrect('góc hàm xhd', 'Góc hàm xương hàm dưới')).toBe(true);
+    expect(isTypedAnswerCorrect('Mảnh ngang', 'Mảnh thẳng')).toBe(false);
 
     // Chặt chẽ với các từ khóa giải phẫu đối lập (trên/dưới, trái/phải, ĐM/TM)
     expect(isTypedAnswerCorrect('', 'Động mạch giáp trên')).toBe(false);

@@ -20,7 +20,15 @@ export interface McqPreparationResult {
   excludedQuestions: ExcludedMcqQuestion[];
 }
 
-export type StructureCategory = 'artery' | 'vein' | 'nerve' | 'other';
+export type StructureCategory =
+  | 'artery'
+  | 'vein'
+  | 'nerve'
+  | 'muscle'
+  | 'fracture'
+  | 'bone'
+  | 'landmark'
+  | 'other';
 
 function normalizeAnswer(text: string): string {
   return text.trim().toLocaleLowerCase('vi-VN');
@@ -31,9 +39,15 @@ function normalizeAnswer(text: string): string {
  * - Động mạch chỉ nhiễu bằng Động mạch
  * - Tĩnh mạch chỉ nhiễu bằng Tĩnh mạch
  * - Thần kinh / hạch / thừng nhĩ chỉ nhiễu bằng Thần kinh
+ * - Cơ / bó / đầu / bụng cơ chỉ nhiễu bằng Cơ
+ * - Đường gãy xương chỉ nhiễu bằng Đường gãy
+ * - Xương chỉ nhiễu bằng Xương; Mốc xương (Lỗ/Hố/Mỏm/Gai/Mảnh/Rãnh/Gờ/Lồi/Khuyết/Đường khớp) cùng nhóm
  */
 export function classifyStructureCategory(answer: string): StructureCategory {
   const norm = normalizeAnswer(answer);
+  if (norm.startsWith('gãy ')) {
+    return 'fracture';
+  }
   if (
     norm.includes('động mạch') ||
     norm.startsWith('đm ') ||
@@ -56,6 +70,35 @@ export function classifyStructureCategory(answer: string): StructureCategory {
     norm.includes('rễ vận động')
   ) {
     return 'nerve';
+  }
+  if (
+    norm.startsWith('cơ ') ||
+    norm.startsWith('bó ') ||
+    norm.startsWith('đầu ') ||
+    norm.startsWith('bụng ')
+  ) {
+    return 'muscle';
+  }
+  if (norm.startsWith('xương ')) {
+    return 'bone';
+  }
+  if (
+    norm.startsWith('lỗ ') ||
+    norm.startsWith('hố ') ||
+    norm.startsWith('mỏm ') ||
+    norm.startsWith('gai ') ||
+    norm.startsWith('mảnh ') ||
+    norm.startsWith('đường ') ||
+    norm.startsWith('rãnh ') ||
+    norm.startsWith('gờ ') ||
+    norm.startsWith('lồi ') ||
+    norm.startsWith('góc ') ||
+    norm.startsWith('khuyết ') ||
+    norm.startsWith('ổ ') ||
+    norm.startsWith('móc ') ||
+    norm.startsWith('diện khớp')
+  ) {
+    return 'landmark';
   }
   return 'other';
 }

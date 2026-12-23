@@ -37,7 +37,9 @@ npm test
   - **Gõ tay:** nhập đáp án trực tiếp, tự động chấm theo nghĩa (chấp nhận viết tắt, sai chính tả nhẹ và dấu tiếng Việt, chặt với các cặp đối nghĩa giải phẫu).
   - **Trắc nghiệm:** 4 lựa chọn xáo trộn với đáp án nhiễu nâng cao cùng nhóm cấu trúc, chấm tự động.
 - **Lịch sử & Ôn lại trạm sai:** lưu lượt đã chấm, biểu đồ điểm theo thời gian, ôn lại trạm sai (rời danh sách sai sau 2 lượt liên tiếp làm đúng toàn bộ).
-- **Bộ trạm mặc định:** tích hợp sẵn bộ Giải phẫu Đầu Mặt Cổ (27 hình ảnh đã cắt nền, gồm 14 trạm sẵn sàng có đáp án và 13 trạm nháp).
+- **Bộ trạm mặc định:** tích hợp sẵn 2 bộ giải phẫu:
+  - **Bộ 1 — Giải phẫu Đầu Mặt Cổ:** 27 hình ảnh đã cắt nền (14 trạm sẵn sàng có đáp án và 13 trạm nháp).
+  - **Bộ 2 — Chạy trạm giải phẫu (Xương, Cơ nhai & Mạch máu):** 19 hình ảnh sạch chữ với 187 đáp án chi tiết.
 
 ## Ghi công tài nguyên
 - Hoạt ảnh linh vật pixel-art: [Clawd 400](https://github.com/khiqwq/clawd-400) by 风花叶 — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

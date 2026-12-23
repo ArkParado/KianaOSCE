@@ -39,9 +39,13 @@ const CONTRAST_TOKENS = new Set([
   'mi',
   'sang',
   'vii',
+  'xii',
   'v1',
   'v2',
   'v3',
+  'ngang',
+  'thang',
+  'cao',
 ]);
 
 export function stripVietnameseDiacritics(text: string): string {
@@ -71,6 +75,8 @@ function canonicalizeSemantic(text: string): {
     .replace(/\bdm\b/g, 'dong mach')
     .replace(/\btm\b/g, 'tinh mach')
     .replace(/\btk\b/g, 'than kinh')
+    .replace(/\bxhd\b/g, 'xuong ham duoi')
+    .replace(/\bxht\b/g, 'xuong ham tren')
     .replace(/\bv\s*1\b/g, 'v1')
     .replace(/\bv\s*2\b/g, 'v2')
     .replace(/\bv\s*3\b/g, 'v3')
