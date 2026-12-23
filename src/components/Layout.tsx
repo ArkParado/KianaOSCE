@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FolderKanban, History, Palette, Play, Snowflake, TreePine, Trophy } from 'lucide-react';
+import { resolvePublicAssetUrl } from '../online/onlineConfig';
 import { SnowfallOverlay } from './SnowfallOverlay';
 import {
   ThemeTransitionOverlay,
@@ -8,6 +9,60 @@ import {
 
 export type NavTab = 'exam' | 'online' | 'manage' | 'history';
 export type AppTheme = 'christmas' | 'default';
+
+const SUBTITLES = [
+  // Thực tế & Tự trào mùa thi Y
+  'Mục tiêu là qua môn',
+  '45 giây quyết định số phận',
+  'Hết giờ là hết cứu',
+  'Sống sót qua trạm cuối',
+  'Đừng nhầm trái với phải',
+  'Chuông reo là đổi chỗ',
+  'Thần kinh nào đi qua lỗ nào?',
+  'Gõ sai một chữ, đi một dặm',
+  'Cầu nguyện bộ đề dễ thương',
+  'Nước đến chân mới chạy trạm',
+  'Nhìn hình quen quen mà không nhớ tên',
+  'Bình tĩnh, soi kỹ, chốt nhanh',
+  'Hôm nay sai để ngày mai đúng',
+
+  // Vibe Kiana Kaslana
+  'Neko Charm! Cho em qua môn đi mà',
+  'Thà đánh Herrscher còn hơn học Giải phẫu',
+  'Chạy trạm xong đi ăn mì với Mei thôi',
+  'Kiana học bài? Chuyện lạ có thật đấy',
+  'Xin chút não của Bronya để qua trạm này',
+  'Môn này khó ngang bài kiểm tra của Himeko',
+  'Chiến đấu vì mọi điểm số tốt đẹp trên thế giới',
+  'Biến kỳ thi thành câu chuyện theo cách của ta',
+  'Một lần nữa, ta sẽ bước qua trạm này',
+  'Ngọn lửa của Himeko đang soi từng chi tiết',
+  'Kaslana không biết nấu ăn nhưng biết chạy trạm',
+  'Cá ngừ (Tuna) cũng phải qua môn thôi',
+  'Lên mặt trăng còn dễ hơn nhớ hết 472 chi tiết',
+  'Tín hiệu từ St. Freya: chúc thi tốt!',
+];
+
+const LATE_NIGHT_SUBTITLE = 'Nửa đêm rồi còn ôn bài à?';
+const SUBTITLE_INTERVAL_MS = 45_000;
+const SUBTITLE_FADE_MS = 300;
+const HEADER_CLAWD_ICON_PATH = 'favicon.png';
+
+function getActiveSubtitlePool(): string[] {
+  const now = new Date();
+  const hour = now.getHours();
+  const isLateNight = hour >= 23 || hour < 4 || (hour === 4 && now.getMinutes() === 0);
+  return isLateNight ? [...SUBTITLES, LATE_NIGHT_SUBTITLE] : SUBTITLES;
+}
+
+function pickRandomIndex(length: number, lastIndex: number): number {
+  if (length <= 1) return 0;
+  let next = Math.floor(Math.random() * length);
+  if (next === lastIndex) {
+    next = (next + 1 + Math.floor(Math.random() * (length - 1))) % length;
+  }
+  return next;
+}
 
 interface LayoutProps {
   activeTab: NavTab;
@@ -41,8 +96,136 @@ export const Layout: React.FC<LayoutProps> = ({
   children,
 }) => {
   const activeTabIndex = Math.max(0, TAB_ORDER.indexOf(activeTab));
+  const mobileActiveColIndex = activeTabIndex >= 2 ? activeTabIndex + 1 : activeTabIndex;
   const isChristmas = theme === 'christmas';
   const isChristmasBg = bgTheme === 'christmas';
+
+  const initialSubtitleState = useRef<{ text: string; index: number } | null>(null);
+  if (initialSubtitleState.current === null) {
+    const pool = getActiveSubtitlePool();
+    const idx = pickRandomIndex(pool.length, -1);
+    initialSubtitleState.current = { text: pool[idx], index: idx };
+  }
+  const [subtitleText, setSubtitleText] = useState<string>(initialSubtitleState.current.text);
+  const [subtitleFading, setSubtitleFading] = useState<boolean>(false);
+  const lastSubtitleIndexRef = useRef<number>(initialSubtitleState.current.index);
+  const [openThemeMenu, setOpenThemeMenu] = useState<'desktop' | 'mobile' | null>(null);
+  const desktopThemeMenuRef = useRef<HTMLDivElement | null>(null);
+  const mobileThemeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openThemeMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      const activeContainer =
+        openThemeMenu === 'desktop' ? desktopThemeMenuRef.current : mobileThemeMenuRef.current;
+      if (activeContainer && !activeContainer.contains(target)) {
+        setOpenThemeMenu(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenThemeMenu(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openThemeMenu]);
+
+  const renderThemeMenuDropdown = (variant: 'desktop' | 'mobile') => (
+    <div
+      role="menu"
+      aria-label="Tùy chọn giao diện"
+      data-testid={variant === 'desktop' ? 'theme-menu-dropdown' : 'mobile-theme-menu-dropdown'}
+      className="paper-sheet-lg absolute right-0 top-full z-50 mt-2 w-60 rounded-2xl border border-[var(--md-sys-color-outline-variant)] p-2 space-y-1"
+    >
+      <button
+        type="button"
+        role="menuitem"
+        data-testid={variant === 'desktop' ? 'toggle-theme-btn' : 'mobile-toggle-theme-btn'}
+        onClick={() => {
+          onToggleTheme();
+          setOpenThemeMenu(null);
+        }}
+        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-[var(--md-sys-color-on-surface)] transition hover:bg-[var(--md-sys-color-primary-container)]/55 cursor-pointer"
+      >
+        <span className="inline-flex items-center gap-2">
+          {isChristmas ? (
+            <TreePine className="h-4 w-4 shrink-0 text-[var(--md-sys-color-secondary)]" />
+          ) : (
+            <Palette className="h-4 w-4 shrink-0 text-[var(--md-sys-color-primary)]" />
+          )}
+          <span>Giao diện</span>
+        </span>
+        <span className="rounded-full bg-[var(--md-sys-color-primary-container)] px-2 py-0.5 text-[11px] font-extrabold text-[var(--md-sys-color-on-primary-container)]">
+          {isChristmas ? 'Noel' : 'Mặc định'}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        role="menuitemcheckbox"
+        aria-checked={snowEnabled}
+        data-testid={variant === 'desktop' ? 'toggle-snow-btn' : 'mobile-toggle-snow-btn'}
+        onClick={onToggleSnow}
+        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-[var(--md-sys-color-on-surface)] transition hover:bg-[var(--md-sys-color-primary-container)]/55 cursor-pointer"
+      >
+        <span className="inline-flex items-center gap-2">
+          <Snowflake
+            className={`h-4 w-4 shrink-0 ${
+              snowEnabled
+                ? 'text-[var(--md-sys-color-secondary)] animate-spin [animation-duration:9s]'
+                : 'opacity-50'
+            }`}
+          />
+          <span>Hiệu ứng tuyết rơi</span>
+        </span>
+        <span
+          className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+            snowEnabled
+              ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)]'
+              : 'bg-slate-200 text-slate-600'
+          }`}
+        >
+          {snowEnabled ? 'Bật' : 'Tắt'}
+        </span>
+      </button>
+    </div>
+  );
+
+  useEffect(() => {
+    let fadeTimer: number | null = null;
+    const intervalId = window.setInterval(() => {
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const pool = getActiveSubtitlePool();
+      const nextIndex = pickRandomIndex(pool.length, lastSubtitleIndexRef.current);
+      lastSubtitleIndexRef.current = nextIndex;
+      const nextText = pool[nextIndex];
+
+      if (reducedMotion) {
+        setSubtitleText(nextText);
+        return;
+      }
+
+      setSubtitleFading(true);
+      if (fadeTimer !== null) window.clearTimeout(fadeTimer);
+      fadeTimer = window.setTimeout(() => {
+        setSubtitleText(nextText);
+        setSubtitleFading(false);
+        fadeTimer = null;
+      }, SUBTITLE_FADE_MS);
+    }, SUBTITLE_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(intervalId);
+      if (fadeTimer !== null) window.clearTimeout(fadeTimer);
+    };
+  }, []);
 
   return (
     <div
@@ -64,68 +247,56 @@ export const Layout: React.FC<LayoutProps> = ({
                 href="https://github.com/ArkParado"
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label="Mở GitHub của ArkParado"
+                aria-label="KianaOSCE — Mở GitHub của ArkParado"
                 title="https://github.com/ArkParado"
-                className="relative overflow-hidden flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#181717] text-white shadow-sm transition hover:bg-[var(--md-sys-color-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)]"
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)]"
               >
-                <md-ripple />
-                <svg
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                  className="h-6 w-6 fill-current"
-                >
-                  <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
-                </svg>
+                <img
+                  src={resolvePublicAssetUrl(HEADER_CLAWD_ICON_PATH)}
+                  alt="Bác sĩ Clawd"
+                  decoding="async"
+                  draggable={false}
+                  className="clawd-pixel h-full w-full object-contain select-none pointer-events-none"
+                />
               </a>
-              <div>
+              <div className="min-w-0">
                 <h1 className="text-base font-bold leading-tight text-slate-900 sm:text-lg">
-                  Ôn Thi Chạy Trạm
+                  KianaOSCE
                 </h1>
-                <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                  Mục tiêu là qua môn
+                <p
+                  data-testid="header-rotating-subtitle"
+                  className={`text-xs text-[var(--md-sys-color-on-surface-variant)] transition-opacity duration-300 ${
+                    subtitleFading ? 'opacity-0' : 'opacity-100'
+                  }`}
+                >
+                  {subtitleText}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-2.5">
-              {/* Nút bật/tắt tuyết rơi & chuyển theme Noel / Mặc định */}
-              <div className="flex items-center gap-1.5">
+              {/* Gộp 2 tùy chọn giao diện & tuyết rơi vào 1 nút bảng vẽ */}
+              <div ref={desktopThemeMenuRef} className="relative">
                 <button
                   type="button"
-                  onClick={onToggleSnow}
-                  data-testid="toggle-snow-btn"
-                  aria-pressed={snowEnabled}
-                  title={snowEnabled ? 'Tắt hiệu ứng tuyết rơi' : 'Bật hiệu ứng tuyết rơi'}
-                  className={`relative overflow-hidden inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-bold transition cursor-pointer ${
-                    snowEnabled
-                      ? 'border-[var(--md-sys-color-secondary)] bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)]'
-                      : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
-                  }`}
-                >
-                  <md-ripple />
-                  <Snowflake className={`h-3.5 w-3.5 shrink-0 ${snowEnabled ? 'animate-spin [animation-duration:9s]' : 'opacity-60'}`} />
-                  <span className="hidden md:inline">{snowEnabled ? 'Tuyết: Bật' : 'Tuyết: Tắt'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onToggleTheme}
-                  data-testid="toggle-theme-btn"
-                  title={isChristmas ? 'Đổi sang giao diện mặc định' : 'Đổi sang giao diện Noel'}
-                  className={`relative overflow-hidden inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-bold transition cursor-pointer ${
-                    isChristmas
+                  onClick={() =>
+                    setOpenThemeMenu((prev) => (prev === 'desktop' ? null : 'desktop'))
+                  }
+                  data-testid="theme-menu-btn"
+                  aria-haspopup="menu"
+                  aria-expanded={openThemeMenu === 'desktop'}
+                  aria-label="Tùy chỉnh giao diện và tuyết rơi"
+                  title="Tùy chỉnh giao diện & tuyết rơi"
+                  className={`relative overflow-hidden inline-flex h-10 w-10 items-center justify-center rounded-full border transition cursor-pointer ${
+                    openThemeMenu === 'desktop'
                       ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
-                      : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
+                      : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-primary)] hover:bg-[var(--md-sys-color-primary-container)]/50'
                   }`}
                 >
                   <md-ripple />
-                  {isChristmas ? (
-                    <TreePine className="h-3.5 w-3.5 shrink-0 text-[var(--md-sys-color-secondary)]" />
-                  ) : (
-                    <Palette className="h-3.5 w-3.5 shrink-0 text-[var(--md-sys-color-primary)]" />
-                  )}
-                  <span className="hidden md:inline">{isChristmas ? 'Theme Noel' : 'Theme Mặc định'}</span>
+                  <Palette className="h-4 w-4 shrink-0" />
                 </button>
+                {openThemeMenu === 'desktop' && renderThemeMenuDropdown('desktop')}
               </div>
 
               <nav className="relative grid grid-cols-4 rounded-full bg-[var(--md-sys-color-surface-container)] p-1 border border-[var(--md-sys-color-outline-variant)]">
@@ -201,39 +372,27 @@ export const Layout: React.FC<LayoutProps> = ({
             : 'relative z-10 mx-auto w-full max-w-6xl flex-1 px-3 sm:px-4 pt-3 pb-24 sm:py-6 overflow-x-clip'
         }
       >
-        {/* Nút gọn bật/tắt tuyết rơi & đổi theme trên mobile (không làm chật bottom nav icon) */}
+        {/* Nút bảng vẽ gọn trên mobile: bấm xổ ra 2 tùy chọn giao diện & tuyết rơi */}
         {!hideNav && (
-          <div className="sm:hidden flex items-center justify-end gap-2 mb-3">
-            <button
-              type="button"
-              onClick={onToggleSnow}
-              data-testid="mobile-toggle-snow-btn"
-              aria-pressed={snowEnabled}
-              className={`paper-sheet relative overflow-hidden inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                snowEnabled
-                  ? 'text-[var(--md-sys-color-secondary)]'
-                  : 'text-[var(--md-sys-color-on-surface-variant)]'
-              }`}
-            >
-              <md-ripple />
-              <Snowflake className={`h-3.5 w-3.5 shrink-0 ${snowEnabled ? '' : 'opacity-55'}`} />
-              <span>{snowEnabled ? 'Tắt tuyết' : 'Bật tuyết'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              data-testid="mobile-toggle-theme-btn"
-              className="paper-sheet relative overflow-hidden inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-[var(--md-sys-color-primary)] transition cursor-pointer"
-            >
-              <md-ripple />
-              {isChristmas ? (
-                <TreePine className="h-3.5 w-3.5 shrink-0 text-[var(--md-sys-color-secondary)]" />
-              ) : (
-                <Palette className="h-3.5 w-3.5 shrink-0 text-[var(--md-sys-color-primary)]" />
-              )}
-              <span>{isChristmas ? 'Theme Noel' : 'Mặc định'}</span>
-            </button>
+          <div className="sm:hidden flex items-center justify-end mb-3">
+            <div ref={mobileThemeMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenThemeMenu((prev) => (prev === 'mobile' ? null : 'mobile'))
+                }
+                data-testid="mobile-theme-menu-btn"
+                aria-haspopup="menu"
+                aria-expanded={openThemeMenu === 'mobile'}
+                aria-label="Tùy chỉnh giao diện và tuyết rơi"
+                title="Tùy chỉnh giao diện & tuyết rơi"
+                className="paper-sheet relative overflow-hidden inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--md-sys-color-primary)] transition cursor-pointer"
+              >
+                <md-ripple />
+                <Palette className="h-4 w-4 shrink-0" />
+              </button>
+              {openThemeMenu === 'mobile' && renderThemeMenuDropdown('mobile')}
+            </div>
           </div>
         )}
 
@@ -248,11 +407,11 @@ export const Layout: React.FC<LayoutProps> = ({
           className="sm:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-200 bg-[var(--md-sys-color-surface)] shadow-[0_-6px_22px_rgba(8,22,58,0.18)] pb-[env(safe-area-inset-bottom)]"
         >
           <div className="relative mx-auto grid max-w-md grid-cols-5 items-center px-2 py-2.5">
-            {/* Viên thuốc trượt mượt theo tab đang chọn trên mobile */}
+            {/* Viên thuốc trượt mượt theo tab đang chọn trên mobile (nhảy qua cột giữa chứa Bác sĩ Clawd) */}
             <div
               aria-hidden="true"
               className="tab-pill-slider pointer-events-none absolute inset-y-2.5 left-2 flex w-[calc((100%-16px)/5)] items-center justify-center transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)]"
-              style={{ transform: `translateX(${activeTabIndex * 100}%)` }}
+              style={{ transform: `translateX(${mobileActiveColIndex * 100}%)` }}
             >
               <div className="h-11 w-14 rounded-full bg-[var(--md-sys-color-primary)] shadow-sm" />
             </div>
@@ -295,6 +454,24 @@ export const Layout: React.FC<LayoutProps> = ({
               />
             </button>
 
+            {/* Logo Bác sĩ Clawd ở chính giữa thanh điều hướng mobile */}
+            <a
+              href="https://github.com/ArkParado"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="KianaOSCE — Mở GitHub của ArkParado"
+              title="KianaOSCE • GitHub: ArkParado"
+              className="relative z-10 mx-auto flex h-11 w-14 items-center justify-center rounded-full transition-transform duration-200 active:scale-95"
+            >
+              <img
+                src={resolvePublicAssetUrl(HEADER_CLAWD_ICON_PATH)}
+                alt="Bác sĩ Clawd"
+                decoding="async"
+                draggable={false}
+                className="clawd-pixel h-9 w-9 object-contain select-none pointer-events-none"
+              />
+            </a>
+
             <button
               type="button"
               onClick={() => onSelectTab('manage')}
@@ -330,24 +507,6 @@ export const Layout: React.FC<LayoutProps> = ({
                 className={`h-5 w-5 transition-transform duration-200 ${activeTab === 'history' ? 'scale-105' : ''}`}
               />
             </button>
-
-            <a
-              href="https://github.com/ArkParado"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Mở GitHub của ArkParado"
-              title="GitHub: ArkParado"
-              className="relative z-10 mx-auto overflow-hidden flex h-11 w-14 items-center justify-center rounded-full text-[var(--md-sys-color-on-surface-variant)] transition hover:bg-black/5"
-            >
-              <md-ripple />
-              <svg
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-                className="h-5 w-5 fill-current"
-              >
-                <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
-              </svg>
-            </a>
           </div>
         </nav>
       )}
