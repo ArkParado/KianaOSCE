@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ActiveExamConfig } from './types';
 import { seedSampleDataIfEmpty } from './db/seed';
 import { Layout, type AppTheme, type NavTab } from './components/Layout';
@@ -8,10 +8,28 @@ import type { ThemeTransitionState } from './components/ThemeTransitionOverlay';
 import { ExamSetupPage } from './pages/ExamSetupPage';
 import { ExamRunnerPage, type ExamRunOutput } from './pages/ExamRunnerPage';
 import { ExamGradingPage } from './pages/ExamGradingPage';
-import { ManageSetsPage } from './pages/ManageSetsPage';
-import { HistoryPage } from './pages/HistoryPage';
-import { OnlineArenaPage } from './online/OnlineArenaPage';
+import type { StructureFilterTag } from './shared/grading';
 import { normalizeRoomCode } from './shared/onlineProtocol';
+
+const ManageSetsPage = React.lazy(() =>
+  import('./pages/ManageSetsPage').then((m) => ({ default: m.ManageSetsPage })),
+);
+const HistoryPage = React.lazy(() =>
+  import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })),
+);
+const OnlineArenaPage = React.lazy(() =>
+  import('./online/OnlineArenaPage').then((m) => ({ default: m.OnlineArenaPage })),
+);
+const StudyModePage = React.lazy(() =>
+  import('./pages/StudyModePage').then((m) => ({ default: m.StudyModePage })),
+);
+
+const LazyTabFallback: React.FC<{ label?: string }> = ({ label = 'Đang tải...' }) => (
+  <div className="paper-sheet mx-auto my-8 flex max-w-sm flex-col items-center rounded-[28px] p-8 text-center">
+    <ClawdMascot variant="think" className="h-16 w-16" />
+    <p className="mt-2 text-sm font-bold text-[var(--md-sys-color-on-surface-variant)]">{label}</p>
+  </div>
+);
 
 const TAB_INDEX: Record<NavTab, number> = {
   exam: 0,
@@ -67,6 +85,10 @@ export const App: React.FC = () => {
   const [tabDirection, setTabDirection] = useState<'left' | 'right' | 'none'>('none');
   const [activeExam, setActiveExam] = useState<ActiveExamConfig | null>(null);
   const [gradingOutput, setGradingOutput] = useState<ExamRunOutput | null>(null);
+  const [studyContext, setStudyContext] = useState<{
+    setId: string;
+    structureFilter: StructureFilterTag;
+  } | null>(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -252,6 +274,31 @@ export const App: React.FC = () => {
     );
   }
 
+  if (studyContext) {
+    return (
+      <Layout
+        activeTab="exam"
+        onSelectTab={(tab) => {
+          setStudyContext(null);
+          handleSelectTab(tab);
+        }}
+        {...sharedThemeProps}
+      >
+        <Suspense fallback={<LazyTabFallback label="Đang mở chế độ Học hình tự do..." />}>
+          <StudyModePage
+            initialSetId={studyContext.setId}
+            initialStructureFilter={studyContext.structureFilter}
+            onBack={() => setStudyContext(null)}
+            onStartExamFromSet={() => {
+              setStudyContext(null);
+              setActiveTab('exam');
+            }}
+          />
+        </Suspense>
+      </Layout>
+    );
+  }
+
   const tabAnimClass =
     tabDirection === 'right'
       ? 'tab-enter-from-right'
@@ -273,10 +320,21 @@ export const App: React.FC = () => {
             <ExamSetupPage
               onStartExam={(cfg) => setActiveExam(cfg)}
               onGoToManage={() => handleSelectTab('manage')}
+              onOpenStudyMode={(setId, structureFilter) =>
+                setStudyContext({ setId, structureFilter })
+              }
             />
           )}
-          {activeTab === 'manage' && <ManageSetsPage />}
-          {activeTab === 'history' && <HistoryPage />}
+          {activeTab === 'manage' && (
+            <Suspense fallback={<LazyTabFallback label="Đang tải Quản lý bộ trạm & Excalidraw..." />}>
+              <ManageSetsPage />
+            </Suspense>
+          )}
+          {activeTab === 'history' && (
+            <Suspense fallback={<LazyTabFallback label="Đang tải Lịch sử ôn thi..." />}>
+              <HistoryPage />
+            </Suspense>
+          )}
         </div>
         {/* Giữ kết nối WebSocket phòng Online sống khi thí sinh ngó qua tab Lịch sử/Bộ trạm lúc đang ở Lobby */}
         {(activeTab === 'online' || onlineInRoom || onlineEverOpened) && (
@@ -284,13 +342,16 @@ export const App: React.FC = () => {
             className={activeTab === 'online' ? tabAnimClass : 'hidden'}
             data-tab-panel={activeTab === 'online' ? 'online' : 'online-background'}
           >
-            <OnlineArenaPage
-              initialRoomCode={initialRoomCode}
-              snowEnabled={snowEnabled}
-              onToggleSnow={handleToggleSnow}
-              onActiveFullscreenChange={setOnlineFullscreen}
-              onRoomConnectedChange={setOnlineInRoom}
-            />
+            <Suspense fallback={<LazyTabFallback label="Đang kết nối khu vực Thi đấu Online..." />}>
+              <OnlineArenaPage
+                initialRoomCode={initialRoomCode}
+                snowEnabled={snowEnabled}
+                onToggleSnow={handleToggleSnow}
+                onActiveFullscreenChange={setOnlineFullscreen}
+                onRoomConnectedChange={setOnlineInRoom}
+                onGoToOfflineExam={() => handleSelectTab('exam')}
+              />
+            </Suspense>
           </div>
         )}
       </Layout>

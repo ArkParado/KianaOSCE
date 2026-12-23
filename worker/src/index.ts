@@ -1,5 +1,10 @@
 import { ExamRoomDO } from './examRoomDO';
-import { INVITE_CODE_ALPHABET, isValidRoomCode, normalizeRoomCode } from '../../src/shared/onlineProtocol';
+import {
+  INVITE_CODE_ALPHABET,
+  isValidRoomCode,
+  normalizeRoomCode,
+  type CustomDeckUploadPayload,
+} from '../../src/shared/onlineProtocol';
 
 export { ExamRoomDO };
 
@@ -81,6 +86,50 @@ export default {
         { error: 'Không thể khởi tạo mã phòng lúc này, vui lòng thử lại.' },
         503,
       );
+    }
+
+    // Bộ đề tự tạo cho phòng Online: tải lên & phục vụ ảnh tách biệt trong Durable Object SQLite
+    const customDeckMatch = pathname.match(/^\/api\/rooms\/([A-Za-z0-9]+)\/custom-deck$/);
+    if (customDeckMatch && request.method === 'POST') {
+      const code = normalizeRoomCode(customDeckMatch[1]);
+      if (!isValidRoomCode(code)) {
+        return jsonResponse({ error: 'Mã phòng không hợp lệ (cần đúng 6 ký tự).' }, 400);
+      }
+      let payload: CustomDeckUploadPayload;
+      try {
+        payload = (await request.json()) as CustomDeckUploadPayload;
+      } catch {
+        return jsonResponse({ error: 'Dữ liệu bộ đề không đúng định dạng JSON.' }, 400);
+      }
+      const stub = env.EXAM_ROOMS.getByName(code);
+      const res = await stub.uploadCustomDeck(payload);
+      if (!res.ok) {
+        return jsonResponse({ error: res.error }, res.status);
+      }
+      return jsonResponse({ ok: true, summary: res.summary }, 200);
+    }
+
+    const customImgMatch = pathname.match(
+      /^\/api\/rooms\/([A-Za-z0-9]+)\/custom-images\/([A-Za-z0-9_-]+)$/,
+    );
+    if (customImgMatch && request.method === 'GET') {
+      const code = normalizeRoomCode(customImgMatch[1]);
+      if (!isValidRoomCode(code)) {
+        return jsonResponse({ error: 'Mã phòng không hợp lệ.' }, 400);
+      }
+      const stub = env.EXAM_ROOMS.getByName(code);
+      const img = await stub.getCustomImage(customImgMatch[2]);
+      if (!img) {
+        return jsonResponse({ error: 'Không tìm thấy ảnh trạm.' }, 404);
+      }
+      return new Response(img.data, {
+        status: 200,
+        headers: {
+          'Content-Type': img.mimeType,
+          'Cache-Control': 'private, max-age=3600',
+          ...CORS_HEADERS,
+        },
+      });
     }
 
     // Kiểm tra thông tin phòng hoặc kết nối WebSocket: /api/rooms/:code(/ws)

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ROOM_TTL_MS,
   advanceRoomPhase,
   buildSnapshotForViewer,
+  computeHardestItems,
   computeStationForSlotAtTick,
   createInitialRoomState,
+  isRoomExpired,
   recordPlayerAnswer,
   resetRoomToLobby,
   sanitizeRoomSettings,
@@ -15,7 +18,9 @@ import { getOnlineDeckSummaries, getReadySpecsForDeck } from '../shared/defaultC
 import {
   buildMcqChoices,
   classifyStructureCategory,
+  getStructureFilterTagForAnswer,
   isTypedAnswerCorrect,
+  matchesStructureFilter,
   normalizeCompareText,
   type CatalogAnswerPoolEntry,
 } from '../shared/grading';
@@ -540,5 +545,155 @@ describe('Chat hàng chờ (Wait Room Chat — Disco Elysium + 400 Clawd GIFs)',
     // Reset vòng mới xóa sạch lịch sử chat RAM
     chat.clear();
     expect(chat.getHistory()).toHaveLength(0);
+  });
+});
+
+describe('Nâng cấp lọc cấu trúc, Câu tử thần, Bộ đề tự tạo & Room TTL', () => {
+  it('phân loại đúng 4 nhóm cấu trúc lọc nhanh', () => {
+    expect(getStructureFilterTagForAnswer('Động mạch cảnh ngoài')).toBe('vascular');
+    expect(getStructureFilterTagForAnswer('Tĩnh mạch cảnh trong')).toBe('vascular');
+    expect(getStructureFilterTagForAnswer('Thần kinh mặt (VII)')).toBe('nerve');
+    expect(getStructureFilterTagForAnswer('Xương hàm dưới')).toBe('bone');
+    expect(getStructureFilterTagForAnswer('Gãy Le Fort II')).toBe('bone');
+    expect(getStructureFilterTagForAnswer('Mỏm vẹt')).toBe('bone');
+    expect(getStructureFilterTagForAnswer('Cơ cắn')).toBe('muscle_gland');
+    expect(getStructureFilterTagForAnswer('Tuyến mang tai')).toBe('muscle_gland');
+
+    expect(matchesStructureFilter('ĐM mặt', 'vascular')).toBe(true);
+    expect(matchesStructureFilter('ĐM mặt', 'nerve')).toBe(false);
+    expect(matchesStructureFilter('ĐM mặt', 'all')).toBe(true);
+  });
+
+  it('lọc structureFilter trong startOnlineExam chỉ bốc câu thuộc nhóm đã chọn', () => {
+    const room = createRoomWithPlayers(2, true);
+    room.settings = sanitizeRoomSettings(room.settings, {
+      deckId: 'full_mix',
+      structureFilter: 'nerve',
+      mode: 'mcq',
+      stationCount: 5,
+    });
+    const started = startOnlineExam(room, 1_000_000, makeSeededRng(101));
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+
+    for (const assign of started.state.assignments['player-1']) {
+      expect(getStructureFilterTagForAnswer(assign.correctAnswer)).toBe('nerve');
+    }
+    for (const assign of started.state.assignments['player-2']) {
+      expect(getStructureFilterTagForAnswer(assign.correctAnswer)).toBe('nerve');
+    }
+  });
+
+  it('computeHardestItems thống kê đúng câu sai nhiều nhất và không lộ trước pha results', () => {
+    const room = createRoomWithPlayers(3, true);
+    room.settings = sanitizeRoomSettings(room.settings, {
+      deckId: 'full_mix',
+      mode: 'typing',
+      stationCount: 2,
+    });
+    const started = startOnlineExam(room, 1_000_000, makeSeededRng(55));
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+
+    // Ép cả 3 người ở trạm 1 cùng nhận chi tiết số 99 để kiểm chứng gom nhóm chính xác
+    let state = started.state;
+    for (const pid of ['player-1', 'player-2', 'player-3']) {
+      state.assignments[pid][0] = {
+        ...state.assignments[pid][0],
+        detailNumber: 99,
+        correctAnswer: 'Động mạch mặt',
+        acceptedAnswers: ['ĐM mặt'],
+        submittedAnswer: pid === 'player-3' ? 'Động mạch mặt' : 'Tĩnh mạch mặt',
+      };
+      state.assignments[pid][1] = {
+        ...state.assignments[pid][1],
+        detailNumber: 88,
+        correctAnswer: 'Cơ cắn',
+        acceptedAnswers: [],
+        submittedAnswer: 'Cơ cắn',
+      };
+    }
+
+    // Trước pha results tuyệt đối không trả hardestItems
+    const runningSnap = buildSnapshotForViewer(
+      advanceRoomPhase(state, 1_003_000),
+      'player-1',
+      1_004_000,
+    );
+    expect(runningSnap.hardestItems).toBeUndefined();
+
+    // Sang pha results -> trạm 1 (#99) đứng đầu với 2/3 sai (67%)
+    state.phase = 'results';
+    const hardest = computeHardestItems(state);
+    expect(hardest).toHaveLength(1);
+    expect(hardest[0].stationNumber).toBe(1);
+    expect(hardest[0].detailNumber).toBe(99);
+    expect(hardest[0].wrongCount).toBe(2);
+    expect(hardest[0].totalAttempted).toBe(3);
+    expect(hardest[0].wrongRatePercent).toBe(67);
+    expect(hardest[0].topWrongAnswers[0]).toEqual({ answer: 'Tĩnh mạch mặt', count: 2 });
+
+    const finalSnap = buildSnapshotForViewer(state, 'player-1', 2_000_000);
+    expect(finalSnap.hardestItems).toHaveLength(1);
+  });
+
+  it('hỗ trợ bộ đề tự tạo (custom deck) giữ đúng imagePath API và ưu tiên đáp án nhiễu thủ công', () => {
+    const room = createRoomWithPlayers(2, true);
+    room.customDeck = {
+      title: 'Đề Mô Phôi Lớp Y2',
+      specs: [
+        {
+          imagePath: '/api/rooms/K7M4P9/custom-images/cs1',
+          title: 'Tiêu bản gan',
+          items: [
+            {
+              num: 1,
+              prompt: 'Cấu trúc số (1) ở trung tâm tiểu thùy gan?',
+              answer: 'Tĩnh mạch trung tâm tiểu thùy',
+              accepted: ['TM trung tâm tiểu thùy'],
+              distractors: ['Tĩnh mạch cửa', 'Ống mật', 'Động mạch gan'],
+            },
+          ],
+        },
+      ],
+    };
+    room.settings = sanitizeRoomSettings(
+      room.settings,
+      { deckId: 'custom', mode: 'mcq', stationCount: 5 },
+      room.customDeck,
+    );
+    expect(room.settings.deckId).toBe('custom');
+    expect(room.settings.stationCount).toBe(1);
+
+    const lobbySnap = buildSnapshotForViewer(room, 'player-1', 1_000_000);
+    expect(lobbySnap.customDeckSummary).toEqual({
+      title: 'Đề Mô Phôi Lớp Y2',
+      stationCount: 1,
+      totalDetailCount: 1,
+    });
+    expect(lobbySnap.effectiveStationCount).toBe(1);
+
+    const started = startOnlineExam(room, 1_001_000, makeSeededRng(12));
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+
+    const tick1 = advanceRoomPhase(started.state, 1_004_000);
+    const p1Snap = buildSnapshotForViewer(tick1, 'player-1', 1_005_000);
+    expect(p1Snap.activeStation?.imagePath).toBe('/api/rooms/K7M4P9/custom-images/cs1');
+    expect(p1Snap.activeStation?.prompt).toBe('Cấu trúc số (1) ở trung tâm tiểu thùy gan?');
+    expect(p1Snap.activeStation?.choices).toHaveLength(4);
+    expect(p1Snap.activeStation?.choices).toContain('Tĩnh mạch cửa');
+    expect(p1Snap.activeStation?.choices).toContain('Ống mật');
+    expect(p1Snap.activeStation?.choices).toContain('Động mạch gan');
+  });
+
+  it('xác định chính xác trạng thái hết hạn phòng theo TTL 24 giờ', () => {
+    const room = createInitialRoomState('TTL123', 1_000_000);
+    expect(isRoomExpired(room, 1_000_000 + ROOM_TTL_MS - 1)).toBe(false);
+    expect(isRoomExpired(room, 1_000_000 + ROOM_TTL_MS)).toBe(true);
+
+    room.lastActivityMs = 5_000_000;
+    expect(isRoomExpired(room, 1_000_000 + ROOM_TTL_MS)).toBe(false);
+    expect(isRoomExpired(room, 5_000_000 + ROOM_TTL_MS)).toBe(true);
   });
 });

@@ -12,8 +12,13 @@ import {
   type WaitChatMessage,
 } from '../shared/onlineProtocol';
 import { db } from '../db/database';
-import { saveCompletedExamSession } from '../db/repository';
+import {
+  listStationsBySet,
+  listStationSets,
+  saveCompletedExamSession,
+} from '../db/repository';
 import { generateId, type ExamSession, type StationSessionResult } from '../types';
+import { prepareCustomDeckUploadPayload } from './customDeckUpload';
 import {
   getSavedWorkerHttpUrl,
   saveDisplayName,
@@ -194,6 +199,7 @@ export interface UseOnlineRoomResult {
   abortExam: () => void;
   submitAnswer: (stationNumber: number, answer: string, lock?: boolean) => void;
   sendWaitChat: (payload: { text?: string; gifId?: string }) => void;
+  uploadCustomDeck: (setId: string) => Promise<{ ok: boolean; message: string }>;
   skipReveal: () => void;
   resetLobby: () => void;
 }
@@ -752,6 +758,60 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
     setError(null);
   }, [closeSocketOnly]);
 
+  const uploadCustomDeck = useCallback(
+    async (setId: string): Promise<{ ok: boolean; message: string }> => {
+      const auth = authRef.current;
+      if (!auth || !auth.playerToken) {
+        return { ok: false, message: 'Bạn chưa kết nối vào phòng chờ.' };
+      }
+      try {
+        const [sets, stations] = await Promise.all([
+          listStationSets(),
+          listStationsBySet(setId),
+        ]);
+        const targetSet = sets.find((s) => s.id === setId);
+        if (!targetSet) {
+          return { ok: false, message: 'Không tìm thấy bộ trạm đã chọn trong máy.' };
+        }
+        const payload = await prepareCustomDeckUploadPayload(
+          targetSet,
+          stations,
+          auth.playerToken,
+        );
+        const res = await fetch(
+          `${auth.serverUrl}/api/rooms/${encodeURIComponent(auth.roomCode)}/custom-deck`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          },
+        );
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          summary?: { title: string; stationCount: number; totalDetailCount: number };
+        };
+        if (!res.ok || !data.ok) {
+          return {
+            ok: false,
+            message: data.error || 'Không thể nạp bộ đề tự tạo lên phòng thi.',
+          };
+        }
+        return {
+          ok: true,
+          message: `Đã nạp "${data.summary?.title ?? targetSet.name}" (${data.summary?.stationCount ?? payload.stations.length} hình • ${data.summary?.totalDetailCount ?? 0} chi tiết)!`,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          message:
+            err instanceof Error ? err.message : 'Có lỗi khi nén và tải bộ đề tự tạo.',
+        };
+      }
+    },
+    [],
+  );
+
   return {
     serverUrl,
     setServerUrl,
@@ -782,6 +842,7 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
         ...(payload.text !== undefined ? { text: payload.text } : {}),
         ...(payload.gifId !== undefined ? { gifId: payload.gifId } : {}),
       }),
+    uploadCustomDeck,
     skipReveal: () => sendMessage({ type: 'skip_reveal' }),
     resetLobby: () => sendMessage({ type: 'reset_lobby' }),
   };

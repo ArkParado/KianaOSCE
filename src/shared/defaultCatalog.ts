@@ -2,6 +2,8 @@ export interface DefaultStationItem {
   num: number;
   answer: string;
   accepted?: string[];
+  prompt?: string;
+  distractors?: string[];
 }
 
 export interface DefaultStationSpec {
@@ -10,7 +12,7 @@ export interface DefaultStationSpec {
   items: DefaultStationItem[];
 }
 
-export type OnlineDeckId = 'full_mix' | 'set1' | 'set2' | 'set3';
+export type OnlineDeckId = 'full_mix' | 'set1' | 'set2' | 'set3' | 'custom';
 
 export const DEFAULT_SET_NAME = 'Ôn tập thực hành lâm sàng - Giải phẫu Đầu Mặt Cổ (27 hình)';
 export const SET_2_NAME = 'Chạy trạm giải phẫu - Xương, Cơ nhai & Mạch máu (19 hình)';
@@ -836,6 +838,8 @@ export function getReadySpecsForDeck(deckId: OnlineDeckId): DefaultStationSpec[]
       return readyOf(SET_2_STATIONS);
     case 'set3':
       return readyOf(SET_3_STATIONS);
+    case 'custom':
+      return [];
     case 'full_mix':
     default:
       return [...readyOf(DEFAULT_STATIONS), ...readyOf(SET_2_STATIONS), ...readyOf(SET_3_STATIONS)].filter(

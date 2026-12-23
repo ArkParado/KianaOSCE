@@ -2,14 +2,19 @@ import {
   getReadySpecsForDeck,
   type DefaultStationItem,
   type DefaultStationSpec,
+  type OnlineDeckId,
 } from './defaultCatalog';
 import {
   buildMcqChoices,
   classifyStructureCategory,
   isMcqAnswerCorrect,
+  isStructureFilterTag,
   isTypedAnswerCorrect,
+  matchesStructureFilter,
+  normalizeCompareText,
   shuffleWithRng,
   type CatalogAnswerPoolEntry,
+  type StructureFilterTag,
 } from './grading';
 import {
   DEFAULT_ROOM_SETTINGS,
@@ -18,6 +23,8 @@ import {
   REVEAL_COUNTDOWN_DURATION_SEC,
   type ActiveStationPayload,
   type ConveyorStationState,
+  type CustomDeckSummary,
+  type HardestItemSummary,
   type OnlineRoomSnapshot,
   type PersonalStationReview,
   type PlayerQueueState,
@@ -27,6 +34,8 @@ import {
   type RoomPhase,
   type RoomSettings,
 } from './onlineProtocol';
+
+export const ROOM_TTL_MS = 24 * 60 * 60 * 1000; // 24 giờ không hoạt động thì tự xóa phòng
 
 export interface StoredPlayer {
   playerId: string;
@@ -55,6 +64,11 @@ export interface StoredStationDeckEntry {
   imagePath: string;
 }
 
+export interface StoredCustomDeck {
+  title: string;
+  specs: DefaultStationSpec[];
+}
+
 export interface StoredRoomState {
   roomCode: string;
   phase: RoomPhase;
@@ -70,6 +84,10 @@ export interface StoredRoomState {
   phaseStartedAtMs: number | null;
   phaseEndsAtMs: number | null;
   createdAtMs: number;
+  /** Mốc thời gian tương tác gần nhất để dọn phòng hết hạn (TTL 24h) */
+  lastActivityMs?: number;
+  /** Bộ đề tự tạo do Host tải lên (ảnh lưu riêng trong bảng SQLite custom_images) */
+  customDeck?: StoredCustomDeck | null;
 }
 
 export function createInitialRoomState(roomCode: string, nowMs: number = Date.now()): StoredRoomState {
@@ -85,20 +103,87 @@ export function createInitialRoomState(roomCode: string, nowMs: number = Date.no
     phaseStartedAtMs: null,
     phaseEndsAtMs: null,
     createdAtMs: nowMs,
+    lastActivityMs: nowMs,
+    customDeck: null,
   };
+}
+
+export function isRoomExpired(state: StoredRoomState, nowMs: number): boolean {
+  const lastActive =
+    typeof state.lastActivityMs === 'number' && Number.isFinite(state.lastActivityMs)
+      ? state.lastActivityMs
+      : state.createdAtMs;
+  return nowMs - lastActive >= ROOM_TTL_MS;
+}
+
+export function getCustomDeckSummary(
+  customDeck?: StoredCustomDeck | null,
+): CustomDeckSummary | null {
+  if (!customDeck || customDeck.specs.length === 0) return null;
+  const totalDetailCount = customDeck.specs.reduce((sum, spec) => sum + spec.items.length, 0);
+  return {
+    title: customDeck.title,
+    stationCount: customDeck.specs.length,
+    totalDetailCount,
+  };
+}
+
+export function getSpecsForRoom(
+  state: Pick<StoredRoomState, 'settings' | 'customDeck'>,
+  deckIdOverride?: OnlineDeckId,
+  filterOverride?: StructureFilterTag,
+): DefaultStationSpec[] {
+  const deckId = deckIdOverride ?? state.settings.deckId;
+  const rawFilter = filterOverride ?? state.settings.structureFilter ?? 'all';
+  const filter: StructureFilterTag = isStructureFilterTag(rawFilter) ? rawFilter : 'all';
+
+  const baseSpecs: DefaultStationSpec[] =
+    deckId === 'custom'
+      ? (state.customDeck?.specs ?? []).filter((s) => s.items.length > 0)
+      : getReadySpecsForDeck(deckId);
+
+  if (filter === 'all') return baseSpecs;
+
+  return baseSpecs
+    .map((spec) => ({
+      ...spec,
+      items: spec.items.filter((item) => matchesStructureFilter(item.answer, filter)),
+    }))
+    .filter((spec) => spec.items.length > 0);
 }
 
 export function sanitizeRoomSettings(
   current: RoomSettings,
   patch: Partial<RoomSettings>,
+  customDeck?: StoredCustomDeck | null,
 ): RoomSettings {
-  const deckId = patch.deckId ?? current.deckId;
-  const availableCount = getReadySpecsForDeck(deckId).length;
+  const hasCustom = Boolean(customDeck && customDeck.specs.length > 0);
+  let deckId: OnlineDeckId = patch.deckId ?? current.deckId;
+  if (deckId === 'custom' && !hasCustom) {
+    deckId = current.deckId === 'custom' ? 'full_mix' : current.deckId;
+  }
+
+  const currentFilter = isStructureFilterTag(current.structureFilter)
+    ? current.structureFilter
+    : 'all';
+  const structureFilter: StructureFilterTag = isStructureFilterTag(patch.structureFilter)
+    ? patch.structureFilter
+    : currentFilter;
+
+  const availableCount = getSpecsForRoom(
+    { settings: { ...current, deckId, structureFilter }, customDeck },
+    deckId,
+    structureFilter,
+  ).length;
+
   const requestedStations =
     typeof patch.stationCount === 'number' && Number.isFinite(patch.stationCount)
       ? Math.round(patch.stationCount)
       : current.stationCount;
-  const stationCount = Math.max(1, Math.min(Math.max(1, availableCount), Math.min(20, requestedStations)));
+  const stationCount = Math.max(
+    1,
+    Math.min(Math.max(1, availableCount), Math.min(20, requestedStations)),
+  );
 
   const requestedDuration =
     typeof patch.stationDurationSec === 'number' && Number.isFinite(patch.stationDurationSec)
@@ -108,6 +193,7 @@ export function sanitizeRoomSettings(
 
   return {
     deckId,
+    structureFilter,
     mode: patch.mode === 'typing' || patch.mode === 'mcq' ? patch.mode : current.mode,
     stationCount,
     stationDurationSec,
@@ -241,9 +327,15 @@ export function startOnlineExam(
     return { ok: false, error: `Tối đa ${MAX_ONLINE_PLAYERS} người chơi trong một phòng.` };
   }
 
-  const readySpecs = getReadySpecsForDeck(state.settings.deckId);
+  const readySpecs = getSpecsForRoom(state);
   if (readySpecs.length === 0) {
-    return { ok: false, error: 'Bộ đề đã chọn không có trạm hợp lệ.' };
+    return {
+      ok: false,
+      error:
+        state.settings.structureFilter && state.settings.structureFilter !== 'all'
+          ? 'Không có trạm nào khớp nhóm cấu trúc đã lọc. Hãy chọn bộ lọc khác hoặc "Tất cả".'
+          : 'Bộ đề đã chọn không có trạm hợp lệ.',
+    };
   }
 
   const effectiveStationCount = Math.min(state.settings.stationCount, readySpecs.length);
@@ -253,12 +345,16 @@ export function startOnlineExam(
   );
 
   // Tập đáp án cho bộ sinh nhiễu trắc nghiệm cùng loại cấu trúc.
-  // Bổ sung kho full_mix dự phòng để bộ lẻ (như set3 ít xương/tuyến) không bị rơi sang nhiễu khác loại dễ đoán.
+  // Bổ sung kho đầy đủ (unfiltered deck + full_mix dự phòng) để không bị rơi sang nhiễu khác loại dễ đoán.
+  const baseDeckSpecs = getSpecsForRoom(state, state.settings.deckId, 'all');
   const allSpecs = getReadySpecsForDeck('full_mix');
   const poolSpecs =
     state.settings.deckId === 'full_mix'
-      ? readySpecs
-      : [...readySpecs, ...allSpecs.filter((s) => !readySpecs.some((r) => r.imagePath === s.imagePath))];
+      ? allSpecs
+      : [
+          ...baseDeckSpecs,
+          ...allSpecs.filter((s) => !baseDeckSpecs.some((r) => r.imagePath === s.imagePath)),
+        ];
   const poolEntries: CatalogAnswerPoolEntry[] = [];
   for (const spec of poolSpecs) {
     for (const item of spec.items) {
@@ -292,21 +388,63 @@ export function startOnlineExam(
       const pickedItem = pickRandomDetailForPlayer(spec.items, prevNum, rng);
       prevNum = pickedItem.num;
 
-      const choices =
-        state.settings.mode === 'mcq'
-          ? buildMcqChoices(
-              pickedItem.answer,
-              pickedItem.accepted ?? [],
-              spec.imagePath,
-              poolEntries,
-              rng,
-            )
-          : undefined;
+      let choices: string[] | undefined;
+      if (state.settings.mode === 'mcq') {
+        const manualDistractors = (pickedItem.distractors ?? [])
+          .map((d) => d.trim())
+          .filter(
+            (d) =>
+              d.length > 0 &&
+              normalizeCompareText(d) !== normalizeCompareText(pickedItem.answer) &&
+              !(pickedItem.accepted ?? []).some(
+                (a) => normalizeCompareText(a) === normalizeCompareText(d),
+              ),
+          );
+        const uniqueManual: string[] = [];
+        const seenManual = new Set<string>();
+        for (const d of manualDistractors) {
+          const k = normalizeCompareText(d);
+          if (!seenManual.has(k)) {
+            seenManual.add(k);
+            uniqueManual.push(d);
+          }
+        }
+        if (uniqueManual.length >= 3) {
+          choices = shuffleWithRng(
+            [pickedItem.answer.trim(), ...shuffleWithRng(uniqueManual, rng).slice(0, 3)],
+            rng,
+          );
+        } else {
+          // Ưu tiên thêm các đáp án nhiễu thủ công (nếu có 1–2) vào đầu pool của chính trạm đó
+          const boostedPool: CatalogAnswerPoolEntry[] =
+            uniqueManual.length > 0
+              ? [
+                  ...uniqueManual.map((d) => ({
+                    answer: d,
+                    acceptedAnswers: [],
+                    stationKey: spec.imagePath,
+                    category: classifyStructureCategory(pickedItem.answer),
+                  })),
+                  ...poolEntries,
+                ]
+              : poolEntries;
+          choices = buildMcqChoices(
+            pickedItem.answer,
+            pickedItem.accepted ?? [],
+            spec.imagePath,
+            boostedPool,
+            rng,
+          );
+        }
+      }
 
       assignments[p.playerId].push({
         stationNumber,
         detailNumber: pickedItem.num,
-        prompt: `Chi tiết số (${pickedItem.num}) là cấu trúc nào?`,
+        prompt:
+          pickedItem.prompt && pickedItem.prompt.trim().length > 0
+            ? pickedItem.prompt.trim()
+            : `Chi tiết số (${pickedItem.num}) là cấu trúc nào?`,
         correctAnswer: pickedItem.answer,
         acceptedAnswers: pickedItem.accepted ?? [],
         choices,
@@ -559,6 +697,94 @@ export function buildPersonalReview(
   });
 }
 
+export function computeHardestItems(state: StoredRoomState): HardestItemSummary[] {
+  const participants = getActiveParticipants(state);
+  const buckets = new Map<
+    string,
+    {
+      stationNumber: number;
+      stationTitle: string;
+      imagePath: string;
+      detailNumber: number;
+      prompt: string;
+      correctAnswer: string;
+      acceptedAnswers: string[];
+      wrongCount: number;
+      totalAttempted: number;
+      wrongAnswerMap: Map<string, { label: string; count: number }>;
+    }
+  >();
+
+  for (const p of participants) {
+    const list = state.assignments[p.playerId] ?? [];
+    for (const a of list) {
+      const key = `${a.stationNumber}:${a.detailNumber}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        const meta = state.stations.find((s) => s.stationNumber === a.stationNumber);
+        bucket = {
+          stationNumber: a.stationNumber,
+          stationTitle: meta?.title ?? `Trạm ${a.stationNumber}`,
+          imagePath: meta?.imagePath ?? '',
+          detailNumber: a.detailNumber,
+          prompt: a.prompt,
+          correctAnswer: a.correctAnswer,
+          acceptedAnswers: a.acceptedAnswers,
+          wrongCount: 0,
+          totalAttempted: 0,
+          wrongAnswerMap: new Map(),
+        };
+        buckets.set(key, bucket);
+      }
+
+      bucket.totalAttempted++;
+      if (!gradeAssignment(state.settings.mode, a)) {
+        bucket.wrongCount++;
+        const rawWrong = a.submittedAnswer?.trim() ?? '';
+        if (rawWrong.length > 0) {
+          const normKey = normalizeCompareText(rawWrong);
+          const existing = bucket.wrongAnswerMap.get(normKey);
+          if (existing) {
+            existing.count++;
+          } else {
+            bucket.wrongAnswerMap.set(normKey, { label: rawWrong, count: 1 });
+          }
+        }
+      }
+    }
+  }
+
+  return [...buckets.values()]
+    .filter((b) => b.wrongCount > 0)
+    .map((b) => {
+      const topWrongAnswers = [...b.wrongAnswerMap.values()]
+        .sort((x, y) => y.count - x.count || x.label.localeCompare(y.label, 'vi'))
+        .slice(0, 2)
+        .map((x) => ({ answer: x.label, count: x.count }));
+      return {
+        stationNumber: b.stationNumber,
+        stationTitle: b.stationTitle,
+        imagePath: b.imagePath,
+        detailNumber: b.detailNumber,
+        prompt: b.prompt,
+        correctAnswer: b.correctAnswer,
+        acceptedAnswers: b.acceptedAnswers,
+        wrongCount: b.wrongCount,
+        totalAttempted: b.totalAttempted,
+        wrongRatePercent: Math.round((b.wrongCount / Math.max(1, b.totalAttempted)) * 100),
+        topWrongAnswers,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.wrongCount - a.wrongCount ||
+        b.wrongRatePercent - a.wrongRatePercent ||
+        a.stationNumber - b.stationNumber ||
+        a.detailNumber - b.detailNumber,
+    )
+    .slice(0, 5);
+}
+
 /**
  * Tạo snapshot cá nhân hóa cho từng người xem — đảm bảo KHÔNG BAO GIỜ rò rỉ đáp án hay trạm chưa mở.
  */
@@ -569,10 +795,13 @@ export function buildSnapshotForViewer(
 ): OnlineRoomSnapshot {
   const sortedPlayers = [...state.players].sort((a, b) => a.order - b.order);
   const participants = getActiveParticipants(state);
+  const availableLobbyCount = getSpecsForRoom(state).length;
   const effectiveStationCount =
     state.stations.length > 0
       ? state.stations.length
-      : Math.min(state.settings.stationCount, getReadySpecsForDeck(state.settings.deckId).length);
+      : availableLobbyCount > 0
+        ? Math.min(state.settings.stationCount, availableLobbyCount)
+        : 0;
 
   const totalTicks =
     state.totalTicks > 0
@@ -767,6 +996,8 @@ export function buildSnapshotForViewer(
     conveyor,
     activeStation,
     proctorStations,
+    customDeckSummary: getCustomDeckSummary(state.customDeck),
+    hardestItems: state.phase === 'results' ? computeHardestItems(state) : undefined,
     results: state.phase === 'results' ? computeRoomResults(state) : undefined,
     personalReview:
       state.phase === 'results' && viewerSlot > 0

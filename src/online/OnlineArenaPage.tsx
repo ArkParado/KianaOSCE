@@ -13,6 +13,7 @@ interface OnlineArenaPageProps {
   onToggleSnow: () => void;
   onActiveFullscreenChange: (isFullscreen: boolean) => void;
   onRoomConnectedChange?: (inRoom: boolean) => void;
+  onGoToOfflineExam?: () => void;
 }
 
 export const OnlineArenaPage: React.FC<OnlineArenaPageProps> = ({
@@ -21,6 +22,7 @@ export const OnlineArenaPage: React.FC<OnlineArenaPageProps> = ({
   onToggleSnow,
   onActiveFullscreenChange,
   onRoomConnectedChange,
+  onGoToOfflineExam,
 }) => {
   const room = useOnlineRoom(initialRoomCode);
   const phase = room.snapshot?.phase ?? null;
@@ -119,6 +121,7 @@ export const OnlineArenaPage: React.FC<OnlineArenaPageProps> = ({
           onReorderPlayer={room.reorderPlayer}
           onShufflePlayers={room.shufflePlayers}
           onKickPlayer={room.kickPlayer}
+          onUploadCustomDeck={room.uploadCustomDeck}
           onStartExam={room.startExam}
           onLeaveRoom={room.leaveRoom}
         />
@@ -132,6 +135,7 @@ export const OnlineArenaPage: React.FC<OnlineArenaPageProps> = ({
         {connectionBanner}
         <OnlineExamPage
           snapshot={room.snapshot}
+          serverUrl={room.serverUrl}
           clockOffsetMs={room.clockOffsetMs}
           snowEnabled={snowEnabled}
           onToggleSnow={onToggleSnow}
@@ -150,10 +154,12 @@ export const OnlineArenaPage: React.FC<OnlineArenaPageProps> = ({
       {connectionBanner}
       <OnlineRevealPage
         snapshot={room.snapshot}
+        serverUrl={room.serverUrl}
         clockOffsetMs={room.clockOffsetMs}
         onSkipReveal={room.skipReveal}
         onResetLobby={room.resetLobby}
         onLeaveRoom={room.leaveRoom}
+        onGoToOfflineExam={onGoToOfflineExam}
       />
     </>
   );

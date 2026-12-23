@@ -1,4 +1,5 @@
 import type { OnlineDeckId } from './defaultCatalog';
+import type { StructureFilterTag } from './grading';
 
 export const MAX_ONLINE_PLAYERS = 20;
 export const DEFAULT_ONLINE_STATION_COUNT = 10;
@@ -15,8 +16,50 @@ export type RoomPhase = 'lobby' | 'countdown' | 'running' | 'reveal_countdown' |
 
 export type PlayerQueueState = 'proctor' | 'entry_queue' | 'active' | 'post_wait' | 'finished';
 
+export interface CustomDeckSummary {
+  title: string;
+  stationCount: number;
+  totalDetailCount: number;
+}
+
+export interface CustomDeckUploadItem {
+  num: number;
+  answer: string;
+  accepted?: string[];
+  prompt?: string;
+  distractors?: string[];
+}
+
+export interface CustomDeckUploadStation {
+  id: string;
+  title: string;
+  imageDataUrl: string;
+  items: CustomDeckUploadItem[];
+}
+
+export interface CustomDeckUploadPayload {
+  playerToken: string;
+  title: string;
+  stations: CustomDeckUploadStation[];
+}
+
+export interface HardestItemSummary {
+  stationNumber: number;
+  stationTitle: string;
+  imagePath: string;
+  detailNumber: number;
+  prompt: string;
+  correctAnswer: string;
+  acceptedAnswers: string[];
+  wrongCount: number;
+  totalAttempted: number;
+  wrongRatePercent: number;
+  topWrongAnswers: Array<{ answer: string; count: number }>;
+}
+
 export interface RoomSettings {
   deckId: OnlineDeckId;
+  structureFilter: StructureFilterTag;
   mode: OnlineExamMode;
   stationCount: number;
   stationDurationSec: number;
@@ -28,6 +71,7 @@ export interface RoomSettings {
 
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   deckId: 'full_mix',
+  structureFilter: 'all',
   mode: 'mcq',
   stationCount: DEFAULT_ONLINE_STATION_COUNT,
   stationDurationSec: DEFAULT_ONLINE_STATION_DURATION_SEC,
@@ -134,6 +178,8 @@ export interface OnlineRoomSnapshot {
   conveyor: ConveyorStationState[];
   activeStation: ActiveStationPayload | null;
   proctorStations?: ProctorStationSnapshot[];
+  customDeckSummary?: CustomDeckSummary | null;
+  hardestItems?: HardestItemSummary[];
   results?: PlayerResultSummary[];
   personalReview?: PersonalStationReview[];
 }

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -10,21 +10,29 @@ import {
   Copy,
   Crown,
   Eye,
+  Filter,
   Link2,
   LogOut,
   Play,
   Shuffle,
+  Upload,
   UserMinus,
   Users,
   XCircle,
 } from 'lucide-react';
 import { getOnlineDeckSummaries, type OnlineDeckId } from '../shared/defaultCatalog';
 import {
+  STRUCTURE_FILTER_OPTIONS,
+  type StructureFilterTag,
+} from '../shared/grading';
+import {
   MAX_ONLINE_PLAYERS,
   type OnlineRoomSnapshot,
   type RoomSettings,
 } from '../shared/onlineProtocol';
-import { buildInviteShareLink, resolvePublicAssetUrl } from './onlineConfig';
+import { listAllStations, listStationSets } from '../db/repository';
+import { isStationReady, type StationSet } from '../types';
+import { buildInviteShareLink, resolveOnlineImageUrl } from './onlineConfig';
 import { ClawdSlotAvatar } from './ClawdSlotAvatar';
 import type { OnlineRoundArchive } from './useOnlineRoom';
 import { unlockAudio } from '../utils/bell';
@@ -41,6 +49,7 @@ interface OnlineLobbyPageProps {
   onReorderPlayer: (playerId: string, direction: 'up' | 'down') => void;
   onShufflePlayers: () => void;
   onKickPlayer: (playerId: string) => void;
+  onUploadCustomDeck: (setId: string) => Promise<{ ok: boolean; message: string }>;
   onStartExam: () => void;
   onLeaveRoom: () => void;
 }
@@ -54,12 +63,19 @@ export const OnlineLobbyPage: React.FC<OnlineLobbyPageProps> = ({
   onReorderPlayer,
   onShufflePlayers,
   onKickPlayer,
+  onUploadCustomDeck,
   onStartExam,
   onLeaveRoom,
 }) => {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showLastReview, setShowLastReview] = useState(false);
+  const [localSets, setLocalSets] = useState<Array<{ set: StationSet; readyCount: number }>>([]);
+  const [selectedCustomSetId, setSelectedCustomSetId] = useState<string>('');
+  const [uploadingCustom, setUploadingCustom] = useState<boolean>(false);
+  const [customUploadMsg, setCustomUploadMsg] = useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
 
   const decks = useMemo(() => getOnlineDeckSummaries(), []);
   const selectedDeck = useMemo(
@@ -68,11 +84,53 @@ export const OnlineLobbyPage: React.FC<OnlineLobbyPageProps> = ({
   );
 
   const isHost = snapshot.you.isHost;
+
+  useEffect(() => {
+    if (!isHost) return;
+    let alive = true;
+    Promise.all([listStationSets(), listAllStations()])
+      .then(([sList, stList]) => {
+        if (!alive) return;
+        const rows = sList
+          .map((set) => ({
+            set,
+            readyCount: stList.filter((st) => st.setId === set.id && isStationReady(st)).length,
+          }))
+          .filter((r) => r.readyCount > 0);
+        setLocalSets(rows);
+        if (rows.length > 0) {
+          setSelectedCustomSetId((prev) =>
+            prev && rows.some((r) => r.set.id === prev) ? prev : rows[0].set.id,
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isHost]);
+
   const participants = snapshot.players.filter((p) => p.slot > 0);
   const proctorHost = snapshot.players.find((p) => p.slot === 0);
-  const effectiveStations = Math.min(snapshot.settings.stationCount, selectedDeck.readyStationCount);
+  const maxStationsForSelection =
+    snapshot.settings.deckId === 'custom' && snapshot.customDeckSummary
+      ? snapshot.customDeckSummary.stationCount
+      : selectedDeck.readyStationCount;
+  const effectiveStations =
+    snapshot.effectiveStationCount > 0
+      ? snapshot.effectiveStationCount
+      : Math.min(snapshot.settings.stationCount, maxStationsForSelection);
   const totalTicks = effectiveStations + Math.max(1, participants.length) - 1;
   const totalMinutes = Math.ceil((totalTicks * snapshot.settings.stationDurationSec) / 60);
+
+  const handleUploadCustomDeck = async () => {
+    if (!selectedCustomSetId || uploadingCustom) return;
+    setUploadingCustom(true);
+    setCustomUploadMsg(null);
+    const res = await onUploadCustomDeck(selectedCustomSetId);
+    setCustomUploadMsg({ ok: res.ok, text: res.message });
+    setUploadingCustom(false);
+  };
 
   const handleCopyCode = async () => {
     try {
@@ -99,9 +157,9 @@ export const OnlineLobbyPage: React.FC<OnlineLobbyPageProps> = ({
     onStartExam();
   };
 
-  const stationPresets = [5, 7, 10, 15].filter((n) => n <= selectedDeck.readyStationCount);
-  if (!stationPresets.includes(selectedDeck.readyStationCount) && selectedDeck.readyStationCount < 10) {
-    stationPresets.push(selectedDeck.readyStationCount);
+  const stationPresets = [5, 7, 10, 15].filter((n) => n <= maxStationsForSelection);
+  if (!stationPresets.includes(maxStationsForSelection) && maxStationsForSelection > 0 && maxStationsForSelection < 10) {
+    stationPresets.push(maxStationsForSelection);
   }
 
   return (
@@ -222,7 +280,7 @@ export const OnlineLobbyPage: React.FC<OnlineLobbyPageProps> = ({
                       <div className="mt-2">
                         <StationImageView
                           imageId={null}
-                          directSrc={resolvePublicAssetUrl(item.imagePath)}
+                          directSrc={resolveOnlineImageUrl(item.imagePath, serverUrl)}
                           annotations={[]}
                           revealMasks
                           maxHeightClass="max-h-36"
@@ -432,8 +490,10 @@ export const OnlineLobbyPage: React.FC<OnlineLobbyPageProps> = ({
                 value={snapshot.settings.deckId}
                 onChange={(e) => {
                   const nextDeck = e.target.value as OnlineDeckId;
-                  const deckInfo = decks.find((d) => d.id === nextDeck);
-                  const maxSt = deckInfo?.readyStationCount ?? 10;
+                  const maxSt =
+                    nextDeck === 'custom' && snapshot.customDeckSummary
+                      ? snapshot.customDeckSummary.stationCount
+                      : (decks.find((d) => d.id === nextDeck)?.readyStationCount ?? 10);
                   onUpdateSettings({
                     deckId: nextDeck,
                     stationCount: Math.min(snapshot.settings.stationCount, maxSt),
@@ -441,12 +501,97 @@ export const OnlineLobbyPage: React.FC<OnlineLobbyPageProps> = ({
                 }}
                 className="w-full rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 disabled:bg-slate-100 disabled:text-slate-600"
               >
+                {snapshot.customDeckSummary && (
+                  <option value="custom">
+                    Bộ đề tự tạo: {snapshot.customDeckSummary.title} (
+                    {snapshot.customDeckSummary.stationCount} hình •{' '}
+                    {snapshot.customDeckSummary.totalDetailCount} chi tiết)
+                  </option>
+                )}
                 {decks.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.shortLabel} — {d.readyStationCount} hình ({d.totalDetailCount} chi tiết)
                   </option>
                 ))}
               </select>
+
+              {/* Host nạp bộ đề tự tạo từ IndexedDB lên phòng Online */}
+              {isHost && localSets.length > 0 && (
+                <div className="mt-2.5 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] p-3 space-y-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--md-sys-color-on-surface)]">
+                    <Upload className="h-3.5 w-3.5 text-[var(--md-sys-color-primary)]" />
+                    Nạp bộ đề tự tạo từ máy bạn (tối đa 20 hình)
+                  </div>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <select
+                      aria-label="Chọn bộ đề từ máy để nạp lên phòng"
+                      value={selectedCustomSetId}
+                      onChange={(e) => setSelectedCustomSetId(e.target.value)}
+                      className="min-w-0 flex-1 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+                    >
+                      {localSets.map(({ set, readyCount }) => (
+                        <option key={set.id} value={set.id}>
+                          {set.name} ({readyCount} trạm sẵn sàng)
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={uploadingCustom || !selectedCustomSetId}
+                      onClick={handleUploadCustomDeck}
+                      data-testid="upload-custom-deck-btn"
+                      className="shrink-0 rounded-xl bg-[var(--md-sys-color-primary)] px-3 py-1.5 text-xs font-extrabold text-[var(--md-sys-color-on-primary)] transition hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                    >
+                      {uploadingCustom ? 'Đang nén & tải...' : 'Nạp vào phòng'}
+                    </button>
+                  </div>
+                  {customUploadMsg && (
+                    <p
+                      className={`text-[11px] font-semibold ${
+                        customUploadMsg.ok ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
+                      {customUploadMsg.text}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Lọc theo nhóm cấu trúc */}
+            <div>
+              <span className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
+                <Filter className="h-3.5 w-3.5" />
+                Lọc nhóm cấu trúc
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {STRUCTURE_FILTER_OPTIONS.map((opt) => {
+                  const active = (snapshot.settings.structureFilter ?? 'all') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={!isHost}
+                      data-testid={`online-filter-${opt.id}`}
+                      onClick={() =>
+                        onUpdateSettings({ structureFilter: opt.id as StructureFilterTag })
+                      }
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer disabled:cursor-default ${
+                        active
+                          ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+                          : 'border-[var(--md-sys-color-outline-variant)] bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-60'
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+              {snapshot.effectiveStationCount === 0 && (
+                <p className="mt-1 text-[11px] font-bold text-rose-700">
+                  Bộ đề này chưa có chi tiết nào thuộc nhóm đã lọc. Hãy chọn "Tất cả".
+                </p>
+              )}
             </div>
 
             {/* Chế độ thi */}
@@ -603,7 +748,7 @@ export const OnlineLobbyPage: React.FC<OnlineLobbyPageProps> = ({
             {isHost ? (
               <MdButton
                 variant="filled"
-                disabled={participants.length === 0}
+                disabled={participants.length === 0 || snapshot.effectiveStationCount === 0}
                 onClick={handleStartClick}
                 data-testid="start-online-exam-btn"
                 className="w-full"

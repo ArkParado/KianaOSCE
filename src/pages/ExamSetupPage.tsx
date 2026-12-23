@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, FastForward, Layers, Play, RotateCcw, Shuffle } from 'lucide-react';
+import { AlertTriangle, BookOpen, FastForward, Filter, Layers, Play, RotateCcw, Shuffle } from 'lucide-react';
 import {
   getReadyQuestions,
   isStationReady,
@@ -8,6 +8,11 @@ import {
   type Station,
   type StationSet,
 } from '../types';
+import {
+  matchesStructureFilter,
+  STRUCTURE_FILTER_OPTIONS,
+  type StructureFilterTag,
+} from '../shared/grading';
 import { listAllStations, listStationSets } from '../db/repository';
 import { shuffleArray } from '../utils/shuffle';
 import {
@@ -25,15 +30,18 @@ import { ClawdMascot } from '../components/ClawdMascot';
 interface ExamSetupPageProps {
   onStartExam: (config: ActiveExamConfig) => void;
   onGoToManage: () => void;
+  onOpenStudyMode: (setId: string, structureFilter: StructureFilterTag) => void;
 }
 
 export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
   onStartExam,
   onGoToManage,
+  onOpenStudyMode,
 }) => {
   const [sets, setSets] = useState<StationSet[]>([]);
   const [allStations, setAllStations] = useState<Station[]>([]);
   const [selectedSetId, setSelectedSetId] = useState<string>('');
+  const [structureFilter, setStructureFilter] = useState<StructureFilterTag>('all');
   const [stationCount, setStationCount] = useState<number>(10);
   const [shuffleEnabled, setShuffleEnabled] = useState<boolean>(true);
   const [oneDetailPerStation, setOneDetailPerStation] = useState<boolean>(true);
@@ -96,10 +104,43 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
     [allStations, isFullMix, selectedSetId],
   );
 
-  const readyStations = useMemo(
+  const unfilteredReadyStations = useMemo(
     () => (isFullMix ? allReadyStations : setStations.filter(isStationReady)),
     [allReadyStations, isFullMix, setStations],
   );
+
+  const filterCounts = useMemo(() => {
+    const counts: Record<StructureFilterTag, number> = {
+      all: 0,
+      vascular: 0,
+      nerve: 0,
+      bone: 0,
+      muscle_gland: 0,
+    };
+    for (const st of unfilteredReadyStations) {
+      for (const q of getReadyQuestions(st)) {
+        counts.all++;
+        for (const opt of STRUCTURE_FILTER_OPTIONS) {
+          if (opt.id !== 'all' && matchesStructureFilter(q.correctAnswer, opt.id)) {
+            counts[opt.id]++;
+          }
+        }
+      }
+    }
+    return counts;
+  }, [unfilteredReadyStations]);
+
+  const readyStations = useMemo(() => {
+    if (structureFilter === 'all') return unfilteredReadyStations;
+    return unfilteredReadyStations
+      .map((st) => ({
+        ...st,
+        questions: getReadyQuestions(st).filter((q) =>
+          matchesStructureFilter(q.correctAnswer, structureFilter),
+        ),
+      }))
+      .filter((st) => st.questions.length > 0);
+  }, [unfilteredReadyStations, structureFilter]);
 
   const wrongStationsInSet = useMemo(
     () => readyStations.filter((st) => st.needsReview),
@@ -147,7 +188,7 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
     setStationCount(readyStations.length > 0 ? Math.min(10, readyStations.length) : 1);
     setMcqWarning(null);
     setErrorMsg(null);
-  }, [selectedSetId, readyStations.length]);
+  }, [selectedSetId, structureFilter, readyStations.length]);
 
   const launchStations = async (
     targetStations: Station[],
@@ -344,12 +385,42 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
             </div>
           )}
 
-          {setStations.length > readyStations.length && (
+          {setStations.length > unfilteredReadyStations.length && (
             <p className="text-xs text-amber-700">
-              Lưu ý: Có {setStations.length - readyStations.length} trạm nháp chưa có đáp án sẽ
-              không được đưa vào lượt thi.
+              Lưu ý: Có {setStations.length - unfilteredReadyStations.length} trạm nháp chưa có đáp
+              án sẽ không được đưa vào lượt thi.
             </p>
           )}
+        </div>
+
+        {/* Lọc theo nhóm cấu trúc */}
+        <div className="space-y-2">
+          <span className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
+            <Filter className="h-4 w-4 text-[var(--md-sys-color-primary)]" />
+            Lọc theo nhóm cấu trúc
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {STRUCTURE_FILTER_OPTIONS.map((opt) => {
+              const active = structureFilter === opt.id;
+              const cnt = filterCounts[opt.id];
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={opt.id !== 'all' && cnt === 0}
+                  data-testid={`offline-filter-${opt.id}`}
+                  onClick={() => setStructureFilter(opt.id)}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-bold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    active
+                      ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+                      : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-slate-800 hover:bg-[var(--md-sys-color-primary-container)]/50'
+                  }`}
+                >
+                  {opt.shortLabel} ({cnt})
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Số trạm & Xáo trộn */}
@@ -592,6 +663,17 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
           >
             <Play className="h-5 w-5 fill-current" />
             Bắt đầu chạy trạm
+          </MdButton>
+
+          <MdButton
+            variant="outlined"
+            disabled={unfilteredReadyStations.length === 0}
+            onClick={() => onOpenStudyMode(selectedSetId, structureFilter)}
+            data-testid="open-study-mode-btn"
+            style={{ height: '48px' }}
+          >
+            <BookOpen className="h-4 w-4" />
+            Học hình tự do
           </MdButton>
 
           {(wrongStationsInSet.length > 0 || allWrongStations.length > 0) && (

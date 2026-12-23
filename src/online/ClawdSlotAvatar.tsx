@@ -42,7 +42,7 @@ interface ClawdSlotAvatarProps {
   roomCode: string;
   slot: number;
   name?: string;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
   className?: string;
 }
 
@@ -59,8 +59,10 @@ export const ClawdSlotAvatar: React.FC<ClawdSlotAvatarProps> = ({
 }) => {
   const accent = getSlotDiscoAccent(slot);
   const gif = getSlotClawdGif(roomCode, slot);
-  const boxSize = size === 'sm' ? 'h-10 w-10' : 'h-12 w-12';
-  const badgeText = size === 'sm' ? 'text-[9px] px-1' : 'text-[10px] px-1.5';
+  const boxSize =
+    size === 'sm' ? 'h-10 w-10' : size === 'lg' ? 'h-16 w-16 sm:h-20 sm:w-20' : 'h-12 w-12';
+  const badgeText =
+    size === 'sm' ? 'text-[9px] px-1' : size === 'lg' ? 'text-[11px] px-1.5' : 'text-[10px] px-1.5';
 
   return (
     <div

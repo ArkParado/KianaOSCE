@@ -1,9 +1,12 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  ROOM_TTL_MS,
   advanceRoomPhase,
   buildSnapshotForViewer,
   createInitialRoomState,
   getActiveParticipants,
+  getCustomDeckSummary,
+  isRoomExpired,
   recordPlayerAnswer,
   resetRoomToLobby,
   sanitizeRoomSettings,
@@ -12,9 +15,12 @@ import {
   type StoredPlayer,
   type StoredRoomState,
 } from '../../src/shared/conveyorEngine';
+import type { DefaultStationSpec } from '../../src/shared/defaultCatalog';
 import {
   MAX_ONLINE_PLAYERS,
   type ClientToServerMessage,
+  type CustomDeckSummary,
+  type CustomDeckUploadPayload,
   type ServerToClientMessage,
   type WaitChatMessage,
 } from '../../src/shared/onlineProtocol';
@@ -51,6 +57,30 @@ export interface CreateRoomRpcResult {
 const STALE_ROOM_MS = 6 * 60 * 60 * 1000; // 6 giờ
 const KICK_BAN_MS = 10 * 60 * 1000; // Chặn người vừa bị kick 10 phút
 const HOST_MIGRATION_DELAY_MS = 15_000; // 15 giây chờ Host reconnect trước khi chuyển quyền
+const MAX_CUSTOM_STATIONS = 20;
+const MAX_CUSTOM_ITEMS_PER_STATION = 60;
+const MAX_CUSTOM_IMAGE_B64_CHARS = 550_000; // ~400 KB sau decode
+const MAX_CUSTOM_TOTAL_B64_CHARS = 6_000_000; // ~4.5 MB tổng
+const CUSTOM_DATA_URL_RE = /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=]+)$/;
+const CUSTOM_STATION_ID_RE = /^[a-zA-Z0-9_-]{1,40}$/;
+
+function decodeBase64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export type UploadCustomDeckRpcResult =
+  | { ok: true; summary: CustomDeckSummary }
+  | { ok: false; status: number; error: string };
+
+export interface CustomImageRpcResult {
+  mimeType: string;
+  data: ArrayBuffer;
+}
 
 function sanitizePlayerName(raw: string, fallback: string): string {
   const cleaned = raw.trim().replace(/\s+/g, ' ');
@@ -85,23 +115,35 @@ export class ExamRoomDO extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
-      this.ctx.storage.sql.exec(`
-        CREATE TABLE IF NOT EXISTS room_state (
-          id INTEGER PRIMARY KEY CHECK (id = 1),
-          json TEXT NOT NULL
-        )
-      `);
-      this.ctx.storage.sql.exec(`
-        CREATE TABLE IF NOT EXISTS kicked_names (
-          norm_name TEXT PRIMARY KEY,
-          expires_at INTEGER NOT NULL
-        )
-      `);
+      this.ensureTables();
       this.stateCache = this.loadStateFromSql();
     });
   }
 
+  private ensureTables(): void {
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS room_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        json TEXT NOT NULL
+      )
+    `);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS kicked_names (
+        norm_name TEXT PRIMARY KEY,
+        expires_at INTEGER NOT NULL
+      )
+    `);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS custom_images (
+        station_id TEXT PRIMARY KEY,
+        mime_type TEXT NOT NULL,
+        data BLOB NOT NULL
+      )
+    `);
+  }
+
   private loadStateFromSql(): StoredRoomState | null {
+    this.ensureTables();
     const rows = this.ctx.storage.sql
       .exec<{ json: string }>('SELECT json FROM room_state WHERE id = 1')
       .toArray();
@@ -121,16 +163,39 @@ export class ExamRoomDO extends DurableObject<Env> {
   }
 
   private saveState(next: StoredRoomState): void {
+    this.ensureTables();
     // Persist trước, cập nhật cache sau (đúng nguyên tắc Durable Objects)
-    const serialized = JSON.stringify(next);
+    const stamped: StoredRoomState = { ...next, lastActivityMs: Date.now() };
+    const serialized = JSON.stringify(stamped);
     this.ctx.storage.sql.exec(
       'INSERT OR REPLACE INTO room_state (id, json) VALUES (1, ?)',
       serialized,
     );
-    this.stateCache = next;
+    this.stateCache = stamped;
+  }
+
+  private async scheduleIdleAlarm(
+    state: StoredRoomState,
+    now: number = Date.now(),
+  ): Promise<void> {
+    if (state.phase !== 'lobby' && state.phase !== 'results') return;
+    const host = state.players.find((p) => p.isHost);
+    const hasOtherConnected = state.players.some(
+      (p) => p.connected && (!host || p.playerId !== host.playerId),
+    );
+    if (host && !host.connected && hasOtherConnected) {
+      await this.ctx.storage.setAlarm(now + HOST_MIGRATION_DELAY_MS);
+      return;
+    }
+    const lastActive =
+      typeof state.lastActivityMs === 'number' && Number.isFinite(state.lastActivityMs)
+        ? state.lastActivityMs
+        : now;
+    await this.ctx.storage.setAlarm(lastActive + ROOM_TTL_MS);
   }
 
   async createRoom(roomCode: string, hostName: string): Promise<CreateRoomRpcResult> {
+    this.ensureTables();
     const existing = this.getState();
     const now = Date.now();
     if (existing && now - existing.createdAtMs < STALE_ROOM_MS && existing.players.length > 0) {
@@ -151,13 +216,220 @@ export class ExamRoomDO extends DurableObject<Env> {
 
     await this.ctx.storage.deleteAlarm();
     this.ctx.storage.sql.exec('DELETE FROM kicked_names');
+    this.ctx.storage.sql.exec('DELETE FROM custom_images');
     this.waitChat.clear();
     this.saveState(initial);
+    await this.scheduleIdleAlarm(this.stateCache ?? initial, now);
 
     return {
       ok: true,
       playerId,
       playerToken,
+    };
+  }
+
+  async uploadCustomDeck(payload: CustomDeckUploadPayload): Promise<UploadCustomDeckRpcResult> {
+    this.ensureTables();
+    const state = this.getState();
+    if (!state) {
+      return { ok: false, status: 404, error: 'Phòng không tồn tại hoặc đã hết hạn.' };
+    }
+    if (state.phase !== 'lobby') {
+      return {
+        ok: false,
+        status: 409,
+        error: 'Chỉ có thể nạp bộ đề tự tạo khi phòng đang ở sảnh chờ.',
+      };
+    }
+
+    const token = typeof payload?.playerToken === 'string' ? payload.playerToken : '';
+    const sender = token ? state.players.find((p) => p.playerToken === token) : undefined;
+    if (!sender || !sender.isHost) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Chỉ chủ phòng mới có quyền nạp bộ đề tự tạo.',
+      };
+    }
+
+    const title = sanitizePlayerName(
+      typeof payload.title === 'string' ? payload.title : '',
+      'Bộ đề tự tạo',
+    );
+    const rawStations = Array.isArray(payload.stations) ? payload.stations : [];
+    if (rawStations.length < 1 || rawStations.length > MAX_CUSTOM_STATIONS) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Số lượng trạm phải từ 1 đến ${MAX_CUSTOM_STATIONS} hình.`,
+      };
+    }
+
+    let totalB64Chars = 0;
+    const preparedImages: Array<{ stationId: string; mimeType: string; bytes: Uint8Array }> = [];
+    const specs: DefaultStationSpec[] = [];
+
+    for (let i = 0; i < rawStations.length; i++) {
+      const st = rawStations[i];
+      if (!st || typeof st !== 'object') {
+        return { ok: false, status: 400, error: `Trạm thứ ${i + 1} không hợp lệ.` };
+      }
+
+      const rawItems = Array.isArray(st.items) ? st.items : [];
+      if (rawItems.length < 1 || rawItems.length > MAX_CUSTOM_ITEMS_PER_STATION) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Trạm thứ ${i + 1} cần có từ 1 đến ${MAX_CUSTOM_ITEMS_PER_STATION} câu hỏi hợp lệ.`,
+        };
+      }
+
+      const items = rawItems
+        .map((item, qIdx) => {
+          const answer = typeof item?.answer === 'string' ? item.answer.trim().slice(0, 140) : '';
+          const num =
+            typeof item?.num === 'number' && Number.isFinite(item.num) && item.num > 0
+              ? Math.round(item.num)
+              : qIdx + 1;
+          const prompt =
+            typeof item?.prompt === 'string' && item.prompt.trim().length > 0
+              ? item.prompt.trim().slice(0, 200)
+              : undefined;
+          const accepted = Array.isArray(item?.accepted)
+            ? item.accepted
+                .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+                .map((x) => x.trim().slice(0, 140))
+                .slice(0, 12)
+            : [];
+          const distractors = Array.isArray(item?.distractors)
+            ? item.distractors
+                .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+                .map((x) => x.trim().slice(0, 140))
+                .slice(0, 8)
+            : [];
+          return {
+            num,
+            answer,
+            ...(prompt ? { prompt } : {}),
+            ...(accepted.length > 0 ? { accepted } : {}),
+            ...(distractors.length > 0 ? { distractors } : {}),
+          };
+        })
+        .filter((it) => it.answer.length > 0);
+
+      if (items.length === 0) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Trạm thứ ${i + 1} chưa có đáp án nào hợp lệ.`,
+        };
+      }
+
+      const dataUrl = typeof st.imageDataUrl === 'string' ? st.imageDataUrl.trim() : '';
+      const match = dataUrl.match(CUSTOM_DATA_URL_RE);
+      if (!match) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Ảnh của trạm thứ ${i + 1} không đúng định dạng WebP/JPEG/PNG base64.`,
+        };
+      }
+
+      const mimeType = match[1];
+      const b64 = match[2];
+      if (b64.length > MAX_CUSTOM_IMAGE_B64_CHARS) {
+        return {
+          ok: false,
+          status: 413,
+          error: `Ảnh trạm thứ ${i + 1} vượt giới hạn dung lượng (~400 KB). Hãy thử nén nhỏ hơn.`,
+        };
+      }
+      totalB64Chars += b64.length;
+      if (totalB64Chars > MAX_CUSTOM_TOTAL_B64_CHARS) {
+        return {
+          ok: false,
+          status: 413,
+          error: 'Tổng dung lượng ảnh bộ đề vượt giới hạn (~4.5 MB). Hãy giảm bớt số hình.',
+        };
+      }
+
+      let bytes: Uint8Array;
+      try {
+        bytes = decodeBase64ToBytes(b64);
+      } catch {
+        return { ok: false, status: 400, error: `Không thể giải mã ảnh trạm thứ ${i + 1}.` };
+      }
+
+      const stationId = `cs${i + 1}`;
+      preparedImages.push({ stationId, mimeType, bytes });
+
+      const stTitle =
+        typeof st.title === 'string' && st.title.trim().length > 0
+          ? st.title.trim().slice(0, 80)
+          : `Trạm tự tạo ${i + 1}`;
+
+      specs.push({
+        imagePath: `/api/rooms/${state.roomCode}/custom-images/${stationId}`,
+        title: stTitle,
+        items,
+      });
+    }
+
+    // Thay thế toàn bộ ảnh cũ bằng bộ ảnh mới trong SQLite tách rời khỏi room_state
+    this.ctx.storage.sql.exec('DELETE FROM custom_images');
+    for (const img of preparedImages) {
+      this.ctx.storage.sql.exec(
+        'INSERT OR REPLACE INTO custom_images (station_id, mime_type, data) VALUES (?, ?, ?)',
+        img.stationId,
+        img.mimeType,
+        img.bytes,
+      );
+    }
+
+    const customDeck = { title, specs };
+    const nextSettings = sanitizeRoomSettings(
+      state.settings,
+      {
+        deckId: 'custom',
+        structureFilter: 'all',
+        stationCount: Math.min(state.settings.stationCount, specs.length),
+      },
+      customDeck,
+    );
+
+    const nextState: StoredRoomState = {
+      ...state,
+      customDeck,
+      settings: nextSettings,
+    };
+    this.saveState(nextState);
+    await this.scheduleIdleAlarm(this.stateCache ?? nextState);
+    this.broadcastSnapshots();
+
+    const summary = getCustomDeckSummary(customDeck)!;
+    return { ok: true, summary };
+  }
+
+  async getCustomImage(stationId: string): Promise<CustomImageRpcResult | null> {
+    if (!CUSTOM_STATION_ID_RE.test(stationId)) return null;
+    this.ensureTables();
+    const rows = this.ctx.storage.sql
+      .exec<{ mime_type: string; data: ArrayBuffer | Uint8Array }>(
+        'SELECT mime_type, data FROM custom_images WHERE station_id = ?',
+        stationId,
+      )
+      .toArray();
+    if (rows.length === 0) return null;
+    const raw = rows[0].data;
+    const buffer =
+      raw instanceof ArrayBuffer
+        ? raw
+        : raw instanceof Uint8Array
+          ? raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)
+          : new Uint8Array(raw as ArrayLike<number>).buffer;
+    return {
+      mimeType: rows[0].mime_type,
+      data: buffer as ArrayBuffer,
     };
   }
 
@@ -268,7 +540,11 @@ export class ExamRoomDO extends DurableObject<Env> {
           this.sendError(ws, 'INVALID_PHASE', 'Chỉ chỉnh cài đặt được khi đang ở phòng chờ.');
           return;
         }
-        const nextSettings = sanitizeRoomSettings(state.settings, parsed.settings);
+        const nextSettings = sanitizeRoomSettings(
+          state.settings,
+          parsed.settings,
+          state.customDeck,
+        );
         const nextState: StoredRoomState = { ...state, settings: nextSettings };
         // Kiểm tra giới hạn 20 thí sinh khi bật Host cùng thi
         if (getActiveParticipants(nextState).length > MAX_ONLINE_PLAYERS) {
@@ -280,6 +556,7 @@ export class ExamRoomDO extends DurableObject<Env> {
           return;
         }
         this.saveState(nextState);
+        await this.scheduleIdleAlarm(this.stateCache ?? nextState);
         this.broadcastSnapshots();
         return;
       }
@@ -387,10 +664,10 @@ export class ExamRoomDO extends DurableObject<Env> {
           return;
         }
         if (state.phase === 'lobby') return;
-        await this.ctx.storage.deleteAlarm();
         this.waitChat.clear();
         const nextState = resetRoomToLobby(state);
         this.saveState(nextState);
+        await this.scheduleIdleAlarm(this.stateCache ?? nextState);
         this.broadcastSnapshots();
         return;
       }
@@ -461,8 +738,8 @@ export class ExamRoomDO extends DurableObject<Env> {
         }
         if (state.phase !== 'reveal_countdown') return;
         const nextState = skipRevealCountdown(state, Date.now());
-        await this.ctx.storage.deleteAlarm();
         this.saveState(nextState);
+        await this.scheduleIdleAlarm(this.stateCache ?? nextState);
         this.broadcastSnapshots();
         return;
       }
@@ -473,10 +750,10 @@ export class ExamRoomDO extends DurableObject<Env> {
           return;
         }
         if (state.phase !== 'results') return;
-        await this.ctx.storage.deleteAlarm();
         this.waitChat.clear();
         const nextState = resetRoomToLobby(state);
         this.saveState(nextState);
+        await this.scheduleIdleAlarm(this.stateCache ?? nextState);
         this.broadcastSnapshots();
         return;
       }
@@ -497,7 +774,7 @@ export class ExamRoomDO extends DurableObject<Env> {
 
     const now = Date.now();
 
-    // Chuyển quyền Chủ phòng tự động nếu Chủ phòng mất kết nối quá 15 giây khi ở phòng chờ / bảng điểm
+    // Ở phòng chờ / bảng điểm: ưu tiên chuyển quyền Host mất kết nối 15s, hoặc tự dọn phòng quá TTL 24h
     if (state.phase === 'lobby' || state.phase === 'results') {
       const currentHost = state.players.find((p) => p.isHost);
       if (currentHost && !currentHost.connected) {
@@ -514,10 +791,33 @@ export class ExamRoomDO extends DurableObject<Env> {
             state.phase === 'lobby' && !state.settings.hostParticipates
               ? { ...state.settings, hostParticipates: true }
               : state.settings;
-          this.saveState({ ...state, players: migratedPlayers, settings: nextSettings });
+          const updatedState: StoredRoomState = {
+            ...state,
+            players: migratedPlayers,
+            settings: nextSettings,
+          };
+          this.saveState(updatedState);
+          await this.scheduleIdleAlarm(this.stateCache ?? updatedState, now);
           this.broadcastSnapshots();
+          return;
         }
       }
+
+      if (isRoomExpired(state, now)) {
+        for (const sock of this.ctx.getWebSockets()) {
+          try {
+            sock.close(4002, 'Room expired');
+          } catch {
+            // ignore
+          }
+        }
+        this.waitChat.clear();
+        this.stateCache = null;
+        await this.ctx.storage.deleteAll();
+        return;
+      }
+
+      await this.scheduleIdleAlarm(state, now);
       return;
     }
 
@@ -533,13 +833,7 @@ export class ExamRoomDO extends DurableObject<Env> {
     if (nextState.phaseEndsAtMs !== null) {
       await this.ctx.storage.setAlarm(nextState.phaseEndsAtMs);
     } else {
-      // Nếu sang pha results mà Chủ phòng đang mất kết nối, hẹn 15s để chuyển quyền tránh kẹt phòng
-      const host = nextState.players.find((p) => p.isHost);
-      if (host && !host.connected) {
-        await this.ctx.storage.setAlarm(now + HOST_MIGRATION_DELAY_MS);
-      } else {
-        await this.ctx.storage.deleteAlarm();
-      }
+      await this.scheduleIdleAlarm(this.stateCache ?? nextState, now);
     }
 
     this.broadcastSnapshots();
@@ -674,6 +968,7 @@ export class ExamRoomDO extends DurableObject<Env> {
       players: [...state.players, newPlayer],
     };
     this.saveState(nextState);
+    await this.scheduleIdleAlarm(this.stateCache ?? nextState, now);
 
     ws.serializeAttachment({ playerId: newPlayer.playerId } satisfies WsAttachment);
 
@@ -706,17 +1001,9 @@ export class ExamRoomDO extends DurableObject<Env> {
     const nextState: StoredRoomState = { ...state, players: nextPlayers };
     this.saveState(nextState);
 
-    // Nếu Chủ phòng mất kết nối ở Lobby hoặc Results, hẹn 15s để tự chuyển quyền Chủ phòng nếu không quay lại
-    const disconnected = nextPlayers.find((p) => p.playerId === att.playerId);
-    const hasOtherConnected = nextPlayers.some(
-      (p) => p.connected && p.playerId !== att.playerId,
-    );
-    if (
-      disconnected?.isHost &&
-      hasOtherConnected &&
-      (nextState.phase === 'lobby' || nextState.phase === 'results')
-    ) {
-      void this.ctx.storage.setAlarm(Date.now() + HOST_MIGRATION_DELAY_MS);
+    // Ở Lobby hoặc Results: lên lịch chuyển quyền Host sau 15s hoặc gia hạn TTL 24h
+    if (nextState.phase === 'lobby' || nextState.phase === 'results') {
+      void this.scheduleIdleAlarm(this.stateCache ?? nextState);
     }
 
     this.broadcastSnapshots();

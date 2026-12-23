@@ -35,7 +35,20 @@ export default defineConfig({
       workbox: {
         maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,webp,gif,ico,woff2}'],
-        globIgnores: ['clawd-gifs/**'],
+        globIgnores: [
+          'clawd-gifs/**',
+          'assets/*Diagram-*.js',
+          'assets/subset-shared*.js',
+          'assets/percentages-*.js',
+          'assets/cytoscape*.js',
+          'assets/cynefin*.js',
+          'assets/katex-*.js',
+          'assets/cose-bilkent-*.js',
+          'assets/swimlanes-*.js',
+          'assets/pica-*.js',
+          'assets/image-blob-reduce*.js',
+          'assets/??-??-*.js',
+        ],
         runtimeCaching: [
           {
             urlPattern: /clawd-gifs\/.*\.gif$/i,
@@ -51,10 +64,35 @@ export default defineConfig({
               },
             },
           },
+          {
+            urlPattern: /assets\/.*\.js$/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'lazy-js-chunks-cache',
+              expiration: {
+                maxEntries: 80,
+                maxAgeSeconds: 14 * 24 * 60 * 60,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
         ],
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/dexie')) return 'vendor-dexie';
+          if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
+          if (id.includes('node_modules/@material/web')) return 'vendor-md3';
+        },
+      },
+    },
+  },
   define: {
     'process.env.IS_PREACT': JSON.stringify('false'),
   },

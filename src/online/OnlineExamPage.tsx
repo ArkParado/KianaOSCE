@@ -6,6 +6,7 @@ import {
   Eye,
   Hourglass,
   Lock,
+  Maximize2,
   OctagonX,
   Send,
   Snowflake,
@@ -15,9 +16,10 @@ import {
   X,
 } from 'lucide-react';
 import type { OnlineRoomSnapshot, WaitChatMessage } from '../shared/onlineProtocol';
-import { resolvePublicAssetUrl } from './onlineConfig';
+import { resolveOnlineImageUrl } from './onlineConfig';
 import { useServerRemainingMs } from './useOnlineRoom';
 import { ConveyorMap } from './ConveyorMap';
+import { ProctorProjectorOverlay } from './ProctorProjectorOverlay';
 import { WaitRoomChat } from './WaitRoomChat';
 import { StationImageView } from '../components/StationImageView';
 import { ClawdMascot } from '../components/ClawdMascot';
@@ -26,6 +28,7 @@ import { playBell, unlockAudio } from '../utils/bell';
 
 interface OnlineExamPageProps {
   snapshot: OnlineRoomSnapshot;
+  serverUrl: string;
   clockOffsetMs: number;
   snowEnabled: boolean;
   onToggleSnow: () => void;
@@ -48,6 +51,7 @@ function formatWaitDuration(totalSec: number): string {
 
 export const OnlineExamPage: React.FC<OnlineExamPageProps> = ({
   snapshot,
+  serverUrl,
   clockOffsetMs,
   snowEnabled,
   onToggleSnow,
@@ -62,6 +66,7 @@ export const OnlineExamPage: React.FC<OnlineExamPageProps> = ({
   const [typedDraft, setTypedDraft] = useState('');
   const [confirmEarlyLock, setConfirmEarlyLock] = useState(false);
   const [confirmAbort, setConfirmAbort] = useState(false);
+  const [projectorOpen, setProjectorOpen] = useState(false);
 
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -389,9 +394,34 @@ export const OnlineExamPage: React.FC<OnlineExamPageProps> = ({
             <span className="text-xs font-bold text-[var(--md-sys-color-on-surface-variant)]">
               Nhịp {snapshot.currentTick}/{snapshot.totalTicks}
             </span>
+            <button
+              type="button"
+              onClick={() => {
+                setProjectorOpen(true);
+                document.documentElement.requestFullscreen?.().catch(() => {});
+              }}
+              data-testid="proctor-projector-btn"
+              className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-slate-800 cursor-pointer"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+              Chế độ Máy chiếu
+            </button>
           </div>
           {utilityBar}
         </div>
+
+        {projectorOpen && (
+          <ProctorProjectorOverlay
+            snapshot={snapshot}
+            remainingMs={remainingMs}
+            muted={muted}
+            onToggleMute={() => {
+              unlockAudio().catch(() => {});
+              setMuted((m) => !m);
+            }}
+            onClose={() => setProjectorOpen(false)}
+          />
+        )}
 
         <ConveyorMap
           conveyor={snapshot.conveyor}
@@ -435,7 +465,7 @@ export const OnlineExamPage: React.FC<OnlineExamPageProps> = ({
                 <div className="mt-2 flex h-28 items-center justify-center overflow-hidden rounded-xl bg-slate-100">
                   {st.revealed && st.imagePath ? (
                     <img
-                      src={resolvePublicAssetUrl(st.imagePath)}
+                      src={resolveOnlineImageUrl(st.imagePath, serverUrl)}
                       alt={`Trạm ${st.stationNumber}`}
                       className="h-full w-full object-contain"
                     />
@@ -657,7 +687,7 @@ export const OnlineExamPage: React.FC<OnlineExamPageProps> = ({
   if (!activeStation) return null;
 
   const currentStationNum = activeStation.stationNumber;
-  const imageSrc = resolvePublicAssetUrl(activeStation.imagePath);
+  const imageSrc = resolveOnlineImageUrl(activeStation.imagePath, serverUrl);
 
   // Header Lightbox tách bạch rõ ràng: số Chi tiết nổi bật màu vàng-cam + đồng hồ, không lặp alt
   const lightboxHeaderExtra = (

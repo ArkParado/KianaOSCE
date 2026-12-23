@@ -2,11 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   Award,
+  BookmarkPlus,
   Check,
   CheckCircle2,
   Copy,
+  Crown,
   FastForward,
   Filter,
+  Flame,
+  ImageDown,
   ListOrdered,
   LogOut,
   RotateCcw,
@@ -15,7 +19,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { OnlineRoomSnapshot } from '../shared/onlineProtocol';
-import { resolvePublicAssetUrl } from './onlineConfig';
+import { resolveOnlineImageUrl } from './onlineConfig';
+import { ClawdSlotAvatar } from './ClawdSlotAvatar';
+import { exportScoreboardToPng } from './exportScoreboardPng';
+import { syncOnlineWrongItemsToOffline } from './syncWrongOffline';
 import { useServerRemainingMs } from './useOnlineRoom';
 import { StationImageView } from '../components/StationImageView';
 import { ClawdMascot } from '../components/ClawdMascot';
@@ -24,24 +31,31 @@ import { playBell } from '../utils/bell';
 
 interface OnlineRevealPageProps {
   snapshot: OnlineRoomSnapshot;
+  serverUrl: string;
   clockOffsetMs: number;
   onSkipReveal: () => void;
   onResetLobby: () => void;
   onLeaveRoom: () => void;
+  onGoToOfflineExam?: () => void;
 }
 
 export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
   snapshot,
+  serverUrl,
   clockOffsetMs,
   onSkipReveal,
   onResetLobby,
   onLeaveRoom,
+  onGoToOfflineExam,
 }) => {
   // Toàn bộ Hooks đặt TRƯỚC mọi nhánh return sớm để tránh lỗi "Rendered more hooks than during the previous render"
   const remainingMs = useServerRemainingMs(snapshot.phaseEndsAtMs, clockOffsetMs);
   const [sortBy, setSortBy] = useState<'slot' | 'rank'>('slot');
   const [onlyWrong, setOnlyWrong] = useState<boolean>(false);
   const [copiedBoard, setCopiedBoard] = useState<boolean>(false);
+  const [exportingPng, setExportingPng] = useState<boolean>(false);
+  const [syncingWrong, setSyncingWrong] = useState<boolean>(false);
+  const [syncedMessage, setSyncedMessage] = useState<string | null>(null);
   const reviewSectionRef = useRef<HTMLElement | null>(null);
   const finishedBellPlayedRef = useRef<boolean>(false);
 
@@ -52,6 +66,16 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
   );
   const results = snapshot.results ?? [];
   const personalReview = snapshot.personalReview ?? [];
+  const hardestItems = snapshot.hardestItems ?? [];
+
+  const podiumTop3 = useMemo(() => {
+    const sorted = [...results].sort((a, b) => a.rank - b.rank || a.slot - b.slot);
+    return {
+      first: sorted[0] ?? null,
+      second: sorted[1] ?? null,
+      third: sorted[2] ?? null,
+    };
+  }, [results]);
 
   const displayedResults = useMemo(() => {
     if (sortBy === 'rank') {
@@ -116,6 +140,36 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
       window.setTimeout(() => setCopiedBoard(false), 2000);
     } catch {
       // ignore clipboard errors
+    }
+  };
+
+  const handleExportPng = async () => {
+    if (exportingPng) return;
+    setExportingPng(true);
+    try {
+      await exportScoreboardToPng(snapshot);
+    } finally {
+      setExportingPng(false);
+    }
+  };
+
+  const handleSyncWrongOffline = async () => {
+    const wrongItems = personalReview.filter((x) => !x.isCorrect);
+    if (wrongItems.length === 0 || syncingWrong) return;
+    setSyncingWrong(true);
+    try {
+      const res = await syncOnlineWrongItemsToOffline(
+        snapshot.roomCode,
+        serverUrl,
+        wrongItems,
+      );
+      setSyncedMessage(
+        `Đã lưu ${res.totalSynced} trạm sai vào mục "Ôn lại trạm sai" trên máy bạn!`,
+      );
+    } catch {
+      setSyncedMessage('Không thể lưu vào IndexedDB trên trình duyệt này.');
+    } finally {
+      setSyncingWrong(false);
     }
   };
 
@@ -241,6 +295,15 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
               )}
               {copiedBoard ? 'Đã copy bảng điểm' : 'Copy gửi Zalo'}
             </MdButton>
+            <MdButton
+              variant="outlined"
+              disabled={exportingPng || results.length === 0}
+              onClick={handleExportPng}
+              data-testid="export-scoreboard-png-btn"
+            >
+              <ImageDown className="mr-1.5 inline h-4 w-4" />
+              {exportingPng ? 'Đang xuất...' : 'Lưu ảnh PNG'}
+            </MdButton>
             {isHost && (
               <MdButton
                 variant="filled"
@@ -258,6 +321,164 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Bục vinh danh Top 3 (Podium) kèm chân dung Clawd */}
+      {podiumTop3.first && (
+        <section
+          data-testid="online-podium"
+          className="paper-sheet-lg rounded-[28px] p-5 sm:p-6"
+        >
+          <div className="mb-4 flex items-center justify-center gap-2 text-sm font-black uppercase tracking-wider text-amber-800">
+            <Crown className="h-4 w-4 fill-amber-400 text-amber-600" />
+            Bục Vinh Danh Top {podiumTop3.third ? 3 : podiumTop3.second ? 2 : 1}
+          </div>
+
+          <div className="mx-auto grid max-w-2xl grid-cols-3 items-end gap-2 sm:gap-4">
+            {/* Hạng 2 */}
+            <div className="flex flex-col items-center">
+              {podiumTop3.second ? (
+                <>
+                  <ClawdSlotAvatar
+                    roomCode={snapshot.roomCode}
+                    slot={podiumTop3.second.slot}
+                    name={podiumTop3.second.name}
+                    size="lg"
+                  />
+                  <div className="mt-2 w-full rounded-t-2xl border-2 border-slate-300 bg-slate-100 px-2 py-3 text-center sm:py-4">
+                    <div className="text-[11px] font-black text-slate-600">🥈 HẠNG #{podiumTop3.second.rank}</div>
+                    <div className="mt-0.5 truncate text-xs font-extrabold text-slate-900 sm:text-sm">
+                      {podiumTop3.second.name}
+                    </div>
+                    <div className="mt-1 text-base font-black text-slate-800 tabular-nums sm:text-lg">
+                      {podiumTop3.second.score10}/10
+                    </div>
+                    <div className="text-[10px] font-semibold text-slate-600">
+                      {podiumTop3.second.correctCount}/{podiumTop3.second.totalQuestions} đúng
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div />
+              )}
+            </div>
+
+            {/* Hạng 1 */}
+            <div className="flex flex-col items-center">
+              <Crown className="mb-1 h-6 w-6 fill-amber-400 text-amber-600" />
+              <ClawdSlotAvatar
+                roomCode={snapshot.roomCode}
+                slot={podiumTop3.first.slot}
+                name={podiumTop3.first.name}
+                size="lg"
+              />
+              <div className="mt-2 w-full rounded-t-2xl border-2 border-amber-400 bg-gradient-to-b from-amber-100 to-amber-200/80 px-2 py-4 text-center shadow-sm sm:py-6">
+                <div className="text-xs font-black text-amber-900">🥇 VÔ ĐỊCH #{podiumTop3.first.rank}</div>
+                <div className="mt-0.5 truncate text-xs font-black text-slate-950 sm:text-base">
+                  {podiumTop3.first.name}
+                </div>
+                <div className="mt-1 text-xl font-black text-amber-950 tabular-nums sm:text-2xl">
+                  {podiumTop3.first.score10}/10
+                </div>
+                <div className="text-[11px] font-bold text-amber-900">
+                  {podiumTop3.first.correctCount}/{podiumTop3.first.totalQuestions} đúng
+                </div>
+              </div>
+            </div>
+
+            {/* Hạng 3 */}
+            <div className="flex flex-col items-center">
+              {podiumTop3.third ? (
+                <>
+                  <ClawdSlotAvatar
+                    roomCode={snapshot.roomCode}
+                    slot={podiumTop3.third.slot}
+                    name={podiumTop3.third.name}
+                    size="lg"
+                  />
+                  <div className="mt-2 w-full rounded-t-2xl border-2 border-orange-300 bg-orange-100 px-2 py-2.5 text-center sm:py-3.5">
+                    <div className="text-[11px] font-black text-orange-800">🥉 HẠNG #{podiumTop3.third.rank}</div>
+                    <div className="mt-0.5 truncate text-xs font-extrabold text-slate-900 sm:text-sm">
+                      {podiumTop3.third.name}
+                    </div>
+                    <div className="mt-1 text-base font-black text-orange-900 tabular-nums sm:text-lg">
+                      {podiumTop3.third.score10}/10
+                    </div>
+                    <div className="text-[10px] font-semibold text-orange-800">
+                      {podiumTop3.third.correctCount}/{podiumTop3.third.totalQuestions} đúng
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div />
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Top "Câu tử thần" cả phòng */}
+      {hardestItems.length > 0 && (
+        <section
+          data-testid="online-hardest-items"
+          className="paper-sheet-lg rounded-[28px] p-5 sm:p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--md-sys-color-outline-variant)] pb-3">
+            <h3 className="inline-flex items-center gap-1.5 text-base font-extrabold text-rose-800">
+              <Flame className="h-5 w-5 text-rose-600" />
+              Top {hardestItems.length} &ldquo;Câu tử thần&rdquo; cả phòng
+            </h3>
+            <span className="text-xs font-semibold text-[var(--md-sys-color-on-surface-variant)]">
+              Các chi tiết nhiều bạn trả lời sai hoặc bỏ trống nhất
+            </span>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {hardestItems.map((h) => (
+              <div
+                key={`${h.stationNumber}-${h.detailNumber}`}
+                className="flex flex-col justify-between rounded-2xl border border-rose-200 bg-rose-50/55 p-3.5"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-extrabold text-[var(--md-sys-color-primary)]">
+                      Trạm {h.stationNumber} • Số ({h.detailNumber})
+                    </span>
+                    <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white tabular-nums">
+                      {h.wrongCount}/{h.totalAttempted} sai ({h.wrongRatePercent}%)
+                    </span>
+                  </div>
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-rose-200">
+                    <div
+                      className="h-full rounded-full bg-rose-600"
+                      style={{ width: `${h.wrongRatePercent}%` }}
+                    />
+                  </div>
+                  <div className="mt-2.5">
+                    <StationImageView
+                      imageId={null}
+                      directSrc={resolveOnlineImageUrl(h.imagePath, serverUrl)}
+                      annotations={[]}
+                      revealMasks
+                      maxHeightClass="max-h-36"
+                      alt={`${h.stationTitle} — Chi tiết (${h.detailNumber})`}
+                      enableZoom
+                    />
+                  </div>
+                  <p className="mt-2 text-xs font-semibold text-slate-600">{h.stationTitle}</p>
+                  <p className="mt-0.5 text-sm font-black text-slate-900">{h.correctAnswer}</p>
+                </div>
+
+                {h.topWrongAnswers.length > 0 && (
+                  <div className="mt-2 rounded-xl bg-white/80 px-2.5 py-1.5 text-[11px] text-rose-900">
+                    <span className="font-bold">Hay nhầm sang: </span>
+                    {h.topWrongAnswers.map((w) => `"${w.answer}" (${w.count})`).join(', ')}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Bảng điểm theo thứ tự P1 -> PN (mặc định) hoặc Xếp hạng */}
       <section className="paper-sheet-lg rounded-[28px] p-5 sm:p-6">
@@ -378,21 +599,50 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
               Chi tiết bài làm của bạn ({personalReview.length} trạm)
             </h3>
             {wrongCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setOnlyWrong((v) => !v)}
-                data-testid="filter-wrong-only-btn"
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition cursor-pointer ${
-                  onlyWrong
-                    ? 'border-rose-500 bg-rose-600 text-white'
-                    : 'border-[var(--md-sys-color-outline-variant)] bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Filter className="h-3.5 w-3.5" />
-                {onlyWrong ? `Đang lọc câu sai (${wrongCount})` : `Chỉ xem câu sai (${wrongCount})`}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={syncingWrong}
+                  onClick={handleSyncWrongOffline}
+                  data-testid="sync-wrong-offline-btn"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] px-3 py-1 text-xs font-bold text-[var(--md-sys-color-on-primary-container)] transition hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                >
+                  <BookmarkPlus className="h-3.5 w-3.5" />
+                  {syncingWrong
+                    ? 'Đang lưu...'
+                    : `Lưu ${wrongCount} câu sai vào Ôn lại Offline`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOnlyWrong((v) => !v)}
+                  data-testid="filter-wrong-only-btn"
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition cursor-pointer ${
+                    onlyWrong
+                      ? 'border-rose-500 bg-rose-600 text-white'
+                      : 'border-[var(--md-sys-color-outline-variant)] bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Filter className="h-3.5 w-3.5" />
+                  {onlyWrong ? `Đang lọc câu sai (${wrongCount})` : `Chỉ xem câu sai (${wrongCount})`}
+                </button>
+              </div>
             )}
           </div>
+
+          {syncedMessage && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-900">
+              <span>{syncedMessage}</span>
+              {onGoToOfflineExam && (
+                <button
+                  type="button"
+                  onClick={onGoToOfflineExam}
+                  className="rounded-full bg-emerald-700 px-3 py-1 text-[11px] font-extrabold text-white hover:bg-emerald-800 cursor-pointer"
+                >
+                  Sang Chạy trạm để ôn ngay
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
             {filteredReview.map((item) => {
@@ -434,7 +684,7 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
                   <div className="mt-2.5">
                     <StationImageView
                       imageId={null}
-                      directSrc={resolvePublicAssetUrl(item.imagePath)}
+                      directSrc={resolveOnlineImageUrl(item.imagePath, serverUrl)}
                       annotations={[]}
                       revealMasks
                       maxHeightClass="max-h-48"

@@ -9,6 +9,47 @@ export type StructureCategory =
   | 'landmark'
   | 'other';
 
+export type StructureFilterTag = 'all' | 'vascular' | 'nerve' | 'bone' | 'muscle_gland';
+
+export interface StructureFilterOption {
+  id: StructureFilterTag;
+  label: string;
+  shortLabel: string;
+}
+
+export const STRUCTURE_FILTER_OPTIONS: readonly StructureFilterOption[] = [
+  { id: 'all', label: 'Tất cả cấu trúc', shortLabel: 'Tất cả' },
+  { id: 'vascular', label: 'Mạch máu (ĐM / TM)', shortLabel: 'Mạch máu' },
+  { id: 'nerve', label: 'Thần kinh', shortLabel: 'Thần kinh' },
+  { id: 'bone', label: 'Xương & Mốc giải phẫu', shortLabel: 'Xương & Mốc' },
+  { id: 'muscle_gland', label: 'Cơ, Tuyến & Khác', shortLabel: 'Cơ & Tuyến' },
+] as const;
+
+export function isStructureFilterTag(value: unknown): value is StructureFilterTag {
+  return (
+    value === 'all' ||
+    value === 'vascular' ||
+    value === 'nerve' ||
+    value === 'bone' ||
+    value === 'muscle_gland'
+  );
+}
+
+export function getStructureFilterTagForAnswer(
+  answer: string,
+): Exclude<StructureFilterTag, 'all'> {
+  const cat = classifyStructureCategory(answer);
+  if (cat === 'artery' || cat === 'vein') return 'vascular';
+  if (cat === 'nerve') return 'nerve';
+  if (cat === 'bone' || cat === 'landmark' || cat === 'fracture') return 'bone';
+  return 'muscle_gland';
+}
+
+export function matchesStructureFilter(answer: string, filter: StructureFilterTag): boolean {
+  if (filter === 'all') return true;
+  return getStructureFilterTagForAnswer(answer) === filter;
+}
+
 export interface CatalogAnswerPoolEntry {
   answer: string;
   acceptedAnswers?: string[];

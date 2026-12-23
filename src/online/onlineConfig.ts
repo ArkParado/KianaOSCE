@@ -83,6 +83,22 @@ export function resolvePublicAssetUrl(imagePath: string): string {
   return `${base}/${clean}`;
 }
 
+export function resolveOnlineImageUrl(imagePath: string, serverUrl: string): string {
+  const trimmed = imagePath.trim();
+  if (
+    /^https?:\/\//i.test(trimmed) ||
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:')
+  ) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/api/rooms/')) {
+    const base = serverUrl.trim().replace(/\/+$/, '');
+    return `${base}${trimmed}`;
+  }
+  return resolvePublicAssetUrl(trimmed);
+}
+
 export function buildInviteShareLink(roomCode: string, activeServerUrl?: string): string {
   if (typeof window === 'undefined') return roomCode;
   const url = new URL(window.location.href);
