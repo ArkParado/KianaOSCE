@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { ActiveExamConfig } from './types';
 import { seedSampleDataIfEmpty } from './db/seed';
 import { Layout, type AppTheme, type NavTab } from './components/Layout';
+import { ClawdMascot } from './components/ClawdMascot';
+import { SnowfallOverlay } from './components/SnowfallOverlay';
+import type { ThemeTransitionState } from './components/ThemeTransitionOverlay';
 import { ExamSetupPage } from './pages/ExamSetupPage';
 import { ExamRunnerPage, type ExamRunOutput } from './pages/ExamRunnerPage';
 import { ExamGradingPage } from './pages/ExamGradingPage';
@@ -33,7 +36,12 @@ function readInitialSnow(initialTheme: AppTheme): boolean {
 
 export const App: React.FC = () => {
   const [ready, setReady] = useState(false);
+  const [showSplash, setShowSplash] = useState(true);
+  const [splashFading, setSplashFading] = useState(false);
   const [theme, setTheme] = useState<AppTheme>(() => readInitialTheme());
+  const [bgTheme, setBgTheme] = useState<AppTheme>(() => readInitialTheme());
+  const [themeTransition, setThemeTransition] = useState<ThemeTransitionState | null>(null);
+  const transitionIdRef = useRef(0);
   const [snowEnabled, setSnowEnabled] = useState<boolean>(() =>
     readInitialSnow(readInitialTheme()),
   );
@@ -55,13 +63,39 @@ export const App: React.FC = () => {
     window.localStorage.setItem(SNOW_STORAGE_KEY, snowEnabled ? '1' : '0');
   }, [snowEnabled]);
 
-  const handleToggleTheme = () => {
-    setTheme((prev) => {
-      const next: AppTheme = prev === 'christmas' ? 'default' : 'christmas';
-      setSnowEnabled(next === 'christmas');
-      return next;
+  const handleToggleTheme = useCallback(() => {
+    const currentEffective: AppTheme = themeTransition ? themeTransition.to : theme;
+    const next: AppTheme = currentEffective === 'christmas' ? 'default' : 'christmas';
+    const nextId = ++transitionIdRef.current;
+
+    // Khi chuyển Noel -> Mặc định: đặt nền gốc về xanh blueprint ngay dưới lớp canvas Noel đang thu lại
+    if (next === 'default') {
+      setBgTheme('default');
+      setSnowEnabled(false);
+    } else {
+      // Khi chuyển Mặc định -> Noel: giữ nền gốc xanh blueprint trong lúc họa tiết bật lên & nền Noel lan ra
+      setBgTheme('default');
+    }
+
+    setThemeTransition({
+      id: nextId,
+      from: currentEffective,
+      to: next,
     });
-  };
+  }, [theme, themeTransition]);
+
+  const handleThemeTransitionMidpoint = useCallback((to: AppTheme) => {
+    setTheme(to);
+    if (to === 'christmas') {
+      setSnowEnabled(true);
+    }
+  }, []);
+
+  const handleThemeTransitionComplete = useCallback((to: AppTheme) => {
+    setTheme(to);
+    setBgTheme(to);
+    setThemeTransition(null);
+  }, []);
 
   const handleToggleSnow = () => {
     setSnowEnabled((prev) => !prev);
@@ -75,30 +109,82 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
+    const startMs = Date.now();
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const minSplashMs = reducedMotion ? 0 : 480;
+    let fadeTimer = 0;
+    let hideTimer = 0;
+
     seedSampleDataIfEmpty()
       .catch(() => {})
-      .finally(() => setReady(true));
+      .finally(() => {
+        setReady(true);
+        const remaining = Math.max(0, minSplashMs - (Date.now() - startMs));
+        if (reducedMotion) {
+          setShowSplash(false);
+          return;
+        }
+        fadeTimer = window.setTimeout(() => {
+          setSplashFading(true);
+          hideTimer = window.setTimeout(() => {
+            setShowSplash(false);
+          }, 260);
+        }, remaining);
+      });
+
+    return () => {
+      if (fadeTimer) window.clearTimeout(fadeTimer);
+      if (hideTimer) window.clearTimeout(hideTimer);
+    };
   }, []);
 
-  if (!ready) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-medium text-slate-600">
-        Đang khởi tạo dữ liệu cục bộ...
+  const loadingOverlay = showSplash ? (
+    <div
+      data-testid="app-loading-screen"
+      className={`fixed inset-0 z-50 flex min-h-screen items-center justify-center p-6 ${
+        theme === 'christmas' ? 'app-christmas-bg' : 'app-blueprint-bg'
+      } transition-opacity duration-250 ${splashFading ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
+    >
+      <SnowfallOverlay enabled={snowEnabled && !splashFading} />
+      <div className="paper-sheet-lg relative z-10 flex w-full max-w-sm flex-col items-center rounded-[32px] px-8 py-9 text-center">
+        <ClawdMascot
+          variant="sprint"
+          className="h-24 w-24 sm:h-28 sm:w-28"
+          alt="Clawd đang chạy trạm"
+        />
+        <h1 className="mt-3 text-xl font-extrabold text-[var(--md-sys-color-on-surface)]">
+          Ôn Thi Chạy Trạm
+        </h1>
+        <p className="mt-1 text-sm font-medium text-[var(--md-sys-color-on-surface-variant)]">
+          Đang chuẩn bị bộ trạm giải phẫu...
+        </p>
+        <div className="mt-5 h-2 w-full overflow-hidden rounded-full bg-[var(--md-sys-color-primary-container)]">
+          <div className="loading-bar-indeterminate h-full w-2/5 rounded-full bg-[var(--md-sys-color-primary)]" />
+        </div>
       </div>
-    );
+    </div>
+  ) : null;
+
+  if (!ready) {
+    return loadingOverlay;
   }
+
+  const sharedThemeProps = {
+    theme,
+    bgTheme,
+    themeTransition,
+    onThemeTransitionMidpoint: handleThemeTransitionMidpoint,
+    onThemeTransitionComplete: handleThemeTransitionComplete,
+    onToggleTheme: handleToggleTheme,
+    snowEnabled,
+    onToggleSnow: handleToggleSnow,
+  };
 
   if (activeExam) {
     return (
-      <Layout
-        activeTab="exam"
-        onSelectTab={handleSelectTab}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
-        snowEnabled={snowEnabled}
-        onToggleSnow={handleToggleSnow}
-        hideNav
-      >
+      <Layout activeTab="exam" onSelectTab={handleSelectTab} {...sharedThemeProps} hideNav>
         <ExamRunnerPage
           config={activeExam}
           snowEnabled={snowEnabled}
@@ -124,10 +210,7 @@ export const App: React.FC = () => {
           setGradingOutput(null);
           handleSelectTab(tab);
         }}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
-        snowEnabled={snowEnabled}
-        onToggleSnow={handleToggleSnow}
+        {...sharedThemeProps}
         hideNav
       >
         <div className="mx-auto w-full max-w-6xl px-4 py-6">
@@ -156,25 +239,21 @@ export const App: React.FC = () => {
         : '';
 
   return (
-    <Layout
-      activeTab={activeTab}
-      onSelectTab={handleSelectTab}
-      theme={theme}
-      onToggleTheme={handleToggleTheme}
-      snowEnabled={snowEnabled}
-      onToggleSnow={handleToggleSnow}
-    >
-      <div key={activeTab} className={tabAnimClass} data-tab-panel={activeTab}>
-        {activeTab === 'exam' && (
-          <ExamSetupPage
-            onStartExam={(cfg) => setActiveExam(cfg)}
-            onGoToManage={() => handleSelectTab('manage')}
-          />
-        )}
-        {activeTab === 'manage' && <ManageSetsPage />}
-        {activeTab === 'history' && <HistoryPage />}
-      </div>
-    </Layout>
+    <>
+      {loadingOverlay}
+      <Layout activeTab={activeTab} onSelectTab={handleSelectTab} {...sharedThemeProps}>
+        <div key={activeTab} className={tabAnimClass} data-tab-panel={activeTab}>
+          {activeTab === 'exam' && (
+            <ExamSetupPage
+              onStartExam={(cfg) => setActiveExam(cfg)}
+              onGoToManage={() => handleSelectTab('manage')}
+            />
+          )}
+          {activeTab === 'manage' && <ManageSetsPage />}
+          {activeTab === 'history' && <HistoryPage />}
+        </div>
+      </Layout>
+    </>
   );
 };
 

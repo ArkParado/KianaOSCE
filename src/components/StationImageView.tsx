@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { ImageAnnotation } from '../types';
 import { useImageUrl } from '../hooks/useObjectUrl';
+import { ClawdMascot } from './ClawdMascot';
 
 interface StationImageViewProps {
   imageId: string | null;
@@ -20,10 +21,19 @@ export const StationImageView: React.FC<StationImageViewProps> = ({
   const imageUrl = useImageUrl(imageId);
   const [dims, setDims] = useState<{ w: number; h: number }>({ w: 800, h: 500 });
 
-  if (!imageId || !imageUrl) {
+  if (!imageId) {
     return (
       <div className="flex h-48 w-full items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-100 text-sm text-slate-500">
         Trạm này chưa có hình ảnh
+      </div>
+    );
+  }
+
+  if (!imageUrl) {
+    return (
+      <div className="flex h-48 w-full flex-col items-center justify-center gap-2 rounded-xl bg-[var(--md-sys-color-surface-container-low)] text-xs font-semibold text-[var(--md-sys-color-on-surface-variant)]">
+        <ClawdMascot variant="dash" className="h-14 w-14" />
+        <span>Đang tải hình ảnh...</span>
       </div>
     );
   }

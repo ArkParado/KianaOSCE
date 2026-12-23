@@ -111,6 +111,10 @@
     0 2px 4px rgba(10, 25, 65, 0.14),
     0 10px 24px rgba(10, 25, 65, 0.22),
     0 20px 40px -12px rgba(5, 15, 45, 0.28);
+  transition:
+    background-color 360ms ease,
+    border-color 360ms ease,
+    box-shadow 360ms ease;
 }
 
 :root[data-theme="christmas"] .paper-sheet {
@@ -128,6 +132,10 @@
     0 4px 8px rgba(8, 22, 58, 0.16),
     0 14px 30px rgba(8, 22, 58, 0.26),
     0 28px 54px -14px rgba(4, 12, 38, 0.34);
+  transition:
+    background-color 360ms ease,
+    border-color 360ms ease,
+    box-shadow 360ms ease;
 }
 
 :root[data-theme="christmas"] .paper-sheet-lg {
@@ -315,4 +323,26 @@
 .clawd-pixel {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+}
+
+/* Thanh tiến trình chạy liên tục cho màn hình loading */
+@keyframes loadingBarSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.loading-bar-indeterminate {
+  animation: loadingBarSlide 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-bar-indeterminate {
+    animation: none !important;
+    transform: translateX(0);
+    width: 100%;
+  }
 }

@@ -1,6 +1,10 @@
 import React from 'react';
 import { FolderKanban, History, Palette, Play, Snowflake, TreePine } from 'lucide-react';
 import { SnowfallOverlay } from './SnowfallOverlay';
+import {
+  ThemeTransitionOverlay,
+  type ThemeTransitionState,
+} from './ThemeTransitionOverlay';
 
 export type NavTab = 'exam' | 'manage' | 'history';
 export type AppTheme = 'christmas' | 'default';
@@ -9,6 +13,10 @@ interface LayoutProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   theme: AppTheme;
+  bgTheme: AppTheme;
+  themeTransition: ThemeTransitionState | null;
+  onThemeTransitionMidpoint: (to: AppTheme) => void;
+  onThemeTransitionComplete: (to: AppTheme) => void;
   onToggleTheme: () => void;
   snowEnabled: boolean;
   onToggleSnow: () => void;
@@ -22,6 +30,10 @@ export const Layout: React.FC<LayoutProps> = ({
   activeTab,
   onSelectTab,
   theme,
+  bgTheme,
+  themeTransition,
+  onThemeTransitionMidpoint,
+  onThemeTransitionComplete,
   onToggleTheme,
   snowEnabled,
   onToggleSnow,
@@ -30,12 +42,18 @@ export const Layout: React.FC<LayoutProps> = ({
 }) => {
   const activeTabIndex = Math.max(0, TAB_ORDER.indexOf(activeTab));
   const isChristmas = theme === 'christmas';
+  const isChristmasBg = bgTheme === 'christmas';
 
   return (
     <div
       data-app-theme={theme}
-      className={`min-h-screen ${isChristmas ? 'app-christmas-bg' : 'app-blueprint-bg'} text-[var(--md-sys-color-on-surface)] flex flex-col transition-colors duration-300`}
+      className={`min-h-screen ${isChristmasBg ? 'app-christmas-bg' : 'app-blueprint-bg'} text-[var(--md-sys-color-on-surface)] flex flex-col`}
     >
+      <ThemeTransitionOverlay
+        transition={themeTransition}
+        onMidpoint={onThemeTransitionMidpoint}
+        onComplete={onThemeTransitionComplete}
+      />
       <SnowfallOverlay enabled={snowEnabled} />
 
       {!hideNav && (
