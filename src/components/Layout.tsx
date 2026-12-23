@@ -10,12 +10,16 @@ interface LayoutProps {
   children: React.ReactNode;
 }
 
+const TAB_ORDER: NavTab[] = ['exam', 'manage', 'history'];
+
 export const Layout: React.FC<LayoutProps> = ({
   activeTab,
   onSelectTab,
   hideNav = false,
   children,
 }) => {
+  const activeTabIndex = Math.max(0, TAB_ORDER.indexOf(activeTab));
+
   return (
     <div className="min-h-screen app-blueprint-bg text-[var(--md-sys-color-on-surface)] flex flex-col">
       {!hideNav && (
@@ -49,13 +53,19 @@ export const Layout: React.FC<LayoutProps> = ({
               </div>
             </div>
 
-            <nav className="flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-surface-container)] p-1 border border-[var(--md-sys-color-outline-variant)]">
+            <nav className="relative grid grid-cols-3 rounded-full bg-[var(--md-sys-color-surface-container)] p-1 border border-[var(--md-sys-color-outline-variant)]">
+              {/* Viên thuốc trượt mượt giữa 3 tab trên desktop */}
+              <div
+                aria-hidden="true"
+                className="tab-pill-slider pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-8px)/3)] rounded-full bg-[var(--md-sys-color-primary)] shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)]"
+                style={{ transform: `translateX(${activeTabIndex * 100}%)` }}
+              />
               <button
                 type="button"
                 onClick={() => onSelectTab('exam')}
-                className={`relative overflow-hidden inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition cursor-pointer ${
+                className={`relative z-10 overflow-hidden inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-200 cursor-pointer ${
                   activeTab === 'exam'
-                    ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-xs'
+                    ? 'text-[var(--md-sys-color-on-primary)]'
                     : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
                 }`}
               >
@@ -66,9 +76,9 @@ export const Layout: React.FC<LayoutProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectTab('manage')}
-                className={`relative overflow-hidden inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition cursor-pointer ${
+                className={`relative z-10 overflow-hidden inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-200 cursor-pointer ${
                   activeTab === 'manage'
-                    ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-xs'
+                    ? 'text-[var(--md-sys-color-on-primary)]'
                     : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
                 }`}
               >
@@ -79,9 +89,9 @@ export const Layout: React.FC<LayoutProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectTab('history')}
-                className={`relative overflow-hidden inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition cursor-pointer ${
+                className={`relative z-10 overflow-hidden inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-200 cursor-pointer ${
                   activeTab === 'history'
-                    ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-xs'
+                    ? 'text-[var(--md-sys-color-on-primary)]'
                     : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
                 }`}
               >
@@ -98,7 +108,7 @@ export const Layout: React.FC<LayoutProps> = ({
         className={
           hideNav
             ? 'flex-1'
-            : 'mx-auto w-full max-w-6xl flex-1 px-3 sm:px-4 pt-4 pb-24 sm:py-6'
+            : 'mx-auto w-full max-w-6xl flex-1 px-3 sm:px-4 pt-4 pb-24 sm:py-6 overflow-x-clip'
         }
       >
         {children}
@@ -111,22 +121,31 @@ export const Layout: React.FC<LayoutProps> = ({
           data-testid="mobile-bottom-nav"
           className="sm:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-200 bg-[var(--md-sys-color-surface)] shadow-[0_-6px_22px_rgba(8,22,58,0.18)] pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="mx-auto flex max-w-md items-center justify-around px-4 py-2.5">
+          <div className="relative mx-auto grid max-w-md grid-cols-4 items-center px-3 py-2.5">
+            {/* Viên thuốc trượt mượt theo tab đang chọn trên mobile */}
+            <div
+              aria-hidden="true"
+              className="tab-pill-slider pointer-events-none absolute inset-y-2.5 left-3 flex w-[calc((100%-24px)/4)] items-center justify-center transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)]"
+              style={{ transform: `translateX(${activeTabIndex * 100}%)` }}
+            >
+              <div className="h-11 w-16 rounded-full bg-[var(--md-sys-color-primary)] shadow-sm" />
+            </div>
+
             <button
               type="button"
               onClick={() => onSelectTab('exam')}
               aria-label="Chạy trạm"
               title="Chạy trạm"
               aria-current={activeTab === 'exam' ? 'page' : undefined}
-              className={`relative overflow-hidden flex h-11 w-16 items-center justify-center rounded-full transition cursor-pointer ${
+              className={`relative z-10 mx-auto overflow-hidden flex h-11 w-16 items-center justify-center rounded-full transition-colors duration-200 cursor-pointer ${
                 activeTab === 'exam'
-                  ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
+                  ? 'text-[var(--md-sys-color-on-primary)]'
                   : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
               }`}
             >
               <md-ripple />
               <Play
-                className="h-5 w-5"
+                className={`h-5 w-5 transition-transform duration-200 ${activeTab === 'exam' ? 'scale-105' : ''}`}
                 fill={activeTab === 'exam' ? 'currentColor' : 'none'}
               />
             </button>
@@ -137,14 +156,16 @@ export const Layout: React.FC<LayoutProps> = ({
               aria-label="Bộ trạm"
               title="Bộ trạm"
               aria-current={activeTab === 'manage' ? 'page' : undefined}
-              className={`relative overflow-hidden flex h-11 w-16 items-center justify-center rounded-full transition cursor-pointer ${
+              className={`relative z-10 mx-auto overflow-hidden flex h-11 w-16 items-center justify-center rounded-full transition-colors duration-200 cursor-pointer ${
                 activeTab === 'manage'
-                  ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
+                  ? 'text-[var(--md-sys-color-on-primary)]'
                   : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
               }`}
             >
               <md-ripple />
-              <FolderKanban className="h-5 w-5" />
+              <FolderKanban
+                className={`h-5 w-5 transition-transform duration-200 ${activeTab === 'manage' ? 'scale-105' : ''}`}
+              />
             </button>
 
             <button
@@ -153,14 +174,16 @@ export const Layout: React.FC<LayoutProps> = ({
               aria-label="Lịch sử"
               title="Lịch sử"
               aria-current={activeTab === 'history' ? 'page' : undefined}
-              className={`relative overflow-hidden flex h-11 w-16 items-center justify-center rounded-full transition cursor-pointer ${
+              className={`relative z-10 mx-auto overflow-hidden flex h-11 w-16 items-center justify-center rounded-full transition-colors duration-200 cursor-pointer ${
                 activeTab === 'history'
-                  ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
+                  ? 'text-[var(--md-sys-color-on-primary)]'
                   : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
               }`}
             >
               <md-ripple />
-              <History className="h-5 w-5" />
+              <History
+                className={`h-5 w-5 transition-transform duration-200 ${activeTab === 'history' ? 'scale-105' : ''}`}
+              />
             </button>
 
             <a
@@ -169,7 +192,7 @@ export const Layout: React.FC<LayoutProps> = ({
               rel="noopener noreferrer"
               aria-label="Mở GitHub của ArkParado"
               title="GitHub: ArkParado"
-              className="relative overflow-hidden flex h-11 w-16 items-center justify-center rounded-full text-[var(--md-sys-color-on-surface-variant)] transition hover:bg-black/5"
+              className="relative z-10 mx-auto overflow-hidden flex h-11 w-16 items-center justify-center rounded-full text-[var(--md-sys-color-on-surface-variant)] transition hover:bg-black/5"
             >
               <md-ripple />
               <svg

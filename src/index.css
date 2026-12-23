@@ -224,10 +224,44 @@
   .station-out-right-move,
   .station-in-right-move,
   .station-out-down-move,
-  .station-in-down-move {
+  .station-in-down-move,
+  .tab-enter-from-right,
+  .tab-enter-from-left,
+  .tab-pill-slider {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Animation chuyển tab theo hướng ngang (MD3 emphasized decelerate) */
+@keyframes tabEnterFromRight {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes tabEnterFromLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-28px, 0, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.tab-enter-from-right {
+  animation: tabEnterFromRight 280ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.tab-enter-from-left {
+  animation: tabEnterFromLeft 280ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 /* Giữ nét pixel sắc nét cho bộ GIF Clawd 400 */

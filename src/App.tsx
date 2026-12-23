@@ -8,11 +8,25 @@ import { ExamGradingPage } from './pages/ExamGradingPage';
 import { ManageSetsPage } from './pages/ManageSetsPage';
 import { HistoryPage } from './pages/HistoryPage';
 
+const TAB_INDEX: Record<NavTab, number> = {
+  exam: 0,
+  manage: 1,
+  history: 2,
+};
+
 export const App: React.FC = () => {
   const [ready, setReady] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>('exam');
+  const [tabDirection, setTabDirection] = useState<'left' | 'right' | 'none'>('none');
   const [activeExam, setActiveExam] = useState<ActiveExamConfig | null>(null);
   const [gradingOutput, setGradingOutput] = useState<ExamRunOutput | null>(null);
+
+  const handleSelectTab = (nextTab: NavTab) => {
+    if (nextTab === activeTab) return;
+    setTabDirection(TAB_INDEX[nextTab] > TAB_INDEX[activeTab] ? 'right' : 'left');
+    setActiveTab(nextTab);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
 
   useEffect(() => {
     seedSampleDataIfEmpty()
@@ -30,7 +44,7 @@ export const App: React.FC = () => {
 
   if (activeExam) {
     return (
-      <Layout activeTab="exam" onSelectTab={setActiveTab} hideNav>
+      <Layout activeTab="exam" onSelectTab={handleSelectTab} hideNav>
         <ExamRunnerPage
           config={activeExam}
           onComplete={(output) => {
@@ -52,7 +66,7 @@ export const App: React.FC = () => {
         activeTab="exam"
         onSelectTab={(tab) => {
           setGradingOutput(null);
-          setActiveTab(tab);
+          handleSelectTab(tab);
         }}
         hideNav
       >
@@ -61,6 +75,7 @@ export const App: React.FC = () => {
             runOutput={gradingOutput}
             onFinishToHome={() => {
               setGradingOutput(null);
+              setTabDirection('none');
               setActiveTab('exam');
             }}
             onReviewWrong={(reviewConfig) => {
@@ -73,16 +88,25 @@ export const App: React.FC = () => {
     );
   }
 
+  const tabAnimClass =
+    tabDirection === 'right'
+      ? 'tab-enter-from-right'
+      : tabDirection === 'left'
+        ? 'tab-enter-from-left'
+        : '';
+
   return (
-    <Layout activeTab={activeTab} onSelectTab={setActiveTab}>
-      {activeTab === 'exam' && (
-        <ExamSetupPage
-          onStartExam={(cfg) => setActiveExam(cfg)}
-          onGoToManage={() => setActiveTab('manage')}
-        />
-      )}
-      {activeTab === 'manage' && <ManageSetsPage />}
-      {activeTab === 'history' && <HistoryPage />}
+    <Layout activeTab={activeTab} onSelectTab={handleSelectTab}>
+      <div key={activeTab} className={tabAnimClass} data-tab-panel={activeTab}>
+        {activeTab === 'exam' && (
+          <ExamSetupPage
+            onStartExam={(cfg) => setActiveExam(cfg)}
+            onGoToManage={() => handleSelectTab('manage')}
+          />
+        )}
+        {activeTab === 'manage' && <ManageSetsPage />}
+        {activeTab === 'history' && <HistoryPage />}
+      </div>
     </Layout>
   );
 };

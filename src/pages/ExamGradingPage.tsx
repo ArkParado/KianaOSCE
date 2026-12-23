@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CheckCircle2, RotateCcw, Save, X, XCircle } from 'lucide-react';
+import { ArrowUp, Check, CheckCircle2, RotateCcw, Save, X, XCircle } from 'lucide-react';
 import {
   generateId,
   type ActiveExamConfig,
@@ -60,7 +60,26 @@ export const ExamGradingPage: React.FC<ExamGradingPageProps> = ({
 
   const [savedSession, setSavedSession] = useState<ExamSession | null>(null);
   const [saving, setSaving] = useState(false);
+  const [showScrollTop, setShowScrollTop] = useState(false);
   const autoSavedRef = useRef(false);
+
+  // Theo dõi vị trí cuộn để hiện nút "Về đầu trang" nhanh ở chế độ Viết giấy
+  useEffect(() => {
+    if (config.mode !== 'paper') return;
+    const handleScroll = () => {
+      setShowScrollTop(window.scrollY > 140);
+    };
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [config.mode]);
+
+  const scrollToTop = () => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' });
+  };
 
   const totalQuestions = useMemo(
     () => config.stations.reduce((sum, ps) => sum + ps.questions.length, 0),
@@ -407,17 +426,49 @@ export const ExamGradingPage: React.FC<ExamGradingPageProps> = ({
         ))}
       </div>
 
-      {!isAborted && !savedSession && (config.mode === 'paper' || config.mode === 'typing') && (
-        <div className="flex justify-end">
-          <MdButton
-            variant="filled"
-            disabled={!allGraded || saving}
-            onClick={handleSavePaperGrades}
-          >
-            <Save className="h-5 w-5" />
-            {saving ? 'Đang lưu...' : `Hoàn tất & Lưu kết quả (${gradedCount}/${totalQuestions})`}
-          </MdButton>
+      {(!isAborted && !savedSession && (config.mode === 'paper' || config.mode === 'typing')) ||
+      config.mode === 'paper' ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {config.mode === 'paper' ? (
+            <MdButton variant="outlined" onClick={scrollToTop}>
+              <ArrowUp className="h-4 w-4" />
+              Về đầu trang
+            </MdButton>
+          ) : (
+            <div />
+          )}
+
+          {!isAborted && !savedSession && (config.mode === 'paper' || config.mode === 'typing') && (
+            <MdButton
+              variant="filled"
+              disabled={!allGraded || saving}
+              onClick={handleSavePaperGrades}
+            >
+              <Save className="h-5 w-5" />
+              {saving ? 'Đang lưu...' : `Hoàn tất & Lưu kết quả (${gradedCount}/${totalQuestions})`}
+            </MdButton>
+          )}
         </div>
+      ) : null}
+
+      {/* Nút nổi về đầu trang nhanh ở chế độ Viết giấy */}
+      {config.mode === 'paper' && (
+        <button
+          type="button"
+          onClick={scrollToTop}
+          data-testid="paper-scroll-top-fab"
+          aria-label="Về lại đầu trang"
+          title="Về lại đầu trang"
+          className={`fixed bottom-5 right-4 sm:bottom-7 sm:right-7 z-30 overflow-hidden inline-flex items-center gap-2 rounded-full bg-[var(--md-sys-color-primary)] px-4 py-3 text-sm font-bold text-[var(--md-sys-color-on-primary)] shadow-[0_6px_20px_rgba(0,45,115,0.35)] transition-all duration-200 hover:brightness-110 cursor-pointer ${
+            showScrollTop
+              ? 'opacity-100 translate-y-0 pointer-events-auto'
+              : 'opacity-0 translate-y-4 pointer-events-none'
+          }`}
+        >
+          <md-ripple />
+          <ArrowUp className="h-4 w-4 shrink-0" />
+          <span>Về đầu trang</span>
+        </button>
       )}
     </div>
   );
