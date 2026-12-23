@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, FastForward, Volume2, VolumeX, XCircle } from 'lucide-react';
+import { Clock, FastForward, Snowflake, Volume2, VolumeX, XCircle } from 'lucide-react';
 import type { ActiveExamConfig, PreparedExamStation } from '../types';
 import {
   computeExamTimeline,
@@ -28,6 +28,8 @@ export interface ExamRunOutput {
 
 interface ExamRunnerPageProps {
   config: ActiveExamConfig;
+  snowEnabled?: boolean;
+  onToggleSnow?: () => void;
   onComplete: (output: ExamRunOutput) => void;
   onAbortToHome: () => void;
 }
@@ -36,6 +38,8 @@ const CHOICE_LABELS = ['A', 'B', 'C', 'D'];
 
 export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
   config,
+  snowEnabled = false,
+  onToggleSnow,
   onComplete,
   onAbortToHome,
 }) => {
@@ -445,8 +449,24 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
                   </div>
                 </div>
 
-                {/* Nút Chuông & Hủy lượt gọn trên mobile */}
+                {/* Nút Tuyết, Chuông & Hủy lượt gọn trên mobile */}
                 <div className="flex items-center gap-1.5 shrink-0 lg:hidden">
+                  {onToggleSnow && (
+                    <button
+                      type="button"
+                      onClick={onToggleSnow}
+                      aria-label={snowEnabled ? 'Tắt tuyết rơi' : 'Bật tuyết rơi'}
+                      title={snowEnabled ? 'Tắt tuyết rơi' : 'Bật tuyết rơi'}
+                      className={`relative overflow-hidden flex h-8 w-8 items-center justify-center rounded-full cursor-pointer ${
+                        snowEnabled
+                          ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)]'
+                          : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      <md-ripple />
+                      <Snowflake className="h-4 w-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setMuted((v) => !v)}
@@ -562,6 +582,18 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
               )}
 
               <div className="flex flex-col gap-2.5">
+                {onToggleSnow && (
+                  <MdButton
+                    variant="tonal"
+                    onClick={onToggleSnow}
+                    className="w-full"
+                    ariaLabel={snowEnabled ? 'Tắt tuyết rơi' : 'Bật tuyết rơi'}
+                  >
+                    <Snowflake className="h-4 w-4" />
+                    <span>{snowEnabled ? 'Tuyết rơi: Bật' : 'Tuyết rơi: Tắt'}</span>
+                  </MdButton>
+                )}
+
                 <MdButton
                   variant="tonal"
                   onClick={() => setMuted((v) => !v)}

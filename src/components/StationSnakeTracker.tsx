@@ -28,15 +28,17 @@ export const StationSnakeTracker: React.FC<StationSnakeTrackerProps> = ({
     grid[row][col] = i;
   }
 
+  const isCompact = rowCount > 4;
+
   return (
     <div
-      className="space-y-2 w-full"
+      className={`${isCompact ? 'space-y-1.5 max-h-[250px] overflow-y-auto pr-1' : 'space-y-2'} w-full`}
       aria-label={`Tiến độ trạm ${currentIndex + 1} trên ${total}`}
     >
       {grid.map((rowCells, rIdx) => (
         <div
           key={rIdx}
-          className="grid gap-2 w-full"
+          className={`grid ${isCompact ? 'gap-1.5' : 'gap-2'} w-full`}
           style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
         >
           {rowCells.map((stIdx, cIdx) => {
@@ -49,7 +51,7 @@ export const StationSnakeTracker: React.FC<StationSnakeTrackerProps> = ({
             return (
               <div
                 key={cIdx}
-                className={`aspect-square w-full rounded-xl transition-all duration-300 ${
+                className={`aspect-square w-full ${isCompact ? 'rounded-lg' : 'rounded-xl'} transition-all duration-300 ${
                   isCurrent
                     ? 'bg-[var(--md-sys-color-primary)] shadow-md ring-2 ring-[var(--md-sys-color-primary)]/35 scale-105'
                     : isDone

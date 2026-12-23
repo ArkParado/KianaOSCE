@@ -9,7 +9,12 @@ import {
   TRANSITION_DURATION_MS,
 } from '../utils/timer';
 import { shuffleArray } from '../utils/shuffle';
-import { prepareMcqStations } from '../utils/mcq';
+import {
+  countReadyQuestions,
+  getFullMixReadyStations,
+  selectFullMixStations,
+} from '../utils/fullMix';
+import { classifyStructureCategory, prepareMcqStations } from '../utils/mcq';
 import { isTypedAnswerCorrect, pickOneRandomQuestionPerStation } from '../utils/typing';
 import { getSnakeTransitionDirection } from '../utils/snakePath';
 import { computeNextReviewState } from '../utils/reviewStatus';
@@ -291,9 +296,9 @@ describe('Xuất và nhập toàn bộ dữ liệu (backup)', () => {
     const db2 = new ChayTramDatabase(`test-backup-2-${Date.now()}`);
     const stats = await importAllData(json, db2);
 
-    expect(stats.setsCount).toBe(2);
-    expect(stats.stationsCount).toBe(46);
-    expect(stats.imagesCount).toBe(46);
+    expect(stats.setsCount).toBe(3);
+    expect(stats.stationsCount).toBe(53);
+    expect(stats.imagesCount).toBe(53);
     expect(stats.sessionsCount).toBe(1);
 
     expect(await db2.stationSets.toArray()).toEqual(await db1.stationSets.toArray());
@@ -372,6 +377,9 @@ describe('Chế độ Gõ tay & chọn ngẫu nhiên 1 chi tiết mỗi trạm',
     expect(isTypedAnswerCorrect('Lồi cầu XHD', 'Lồi cầu xương hàm dưới')).toBe(true);
     expect(isTypedAnswerCorrect('góc hàm xhd', 'Góc hàm xương hàm dưới')).toBe(true);
     expect(isTypedAnswerCorrect('Mảnh ngang', 'Mảnh thẳng')).toBe(false);
+    expect(isTypedAnswerCorrect('Thần kinh IX', 'Thần kinh thiệt hầu (IX)', ['Thần kinh IX'])).toBe(true);
+    expect(isTypedAnswerCorrect('Thần kinh X', 'Thần kinh thiệt hầu (IX)', ['Thần kinh IX'])).toBe(false);
+    expect(isTypedAnswerCorrect('Thần kinh XI', 'Thần kinh lang thang (X)', ['Thần kinh X'])).toBe(false);
 
     // Chặt chẽ với các từ khóa giải phẫu đối lập (trên/dưới, trái/phải, ĐM/TM)
     expect(isTypedAnswerCorrect('', 'Động mạch giáp trên')).toBe(false);
@@ -436,5 +444,41 @@ describe('Hướng animation đồng bộ theo sơ đồ đường rắn (snakeP
     expect(getSnakeTransitionDirection(7, 8, 10)).toBe('down');
     // Hàng 3 (phải -> trái): 9->10 đi sang trái
     expect(getSnakeTransitionDirection(8, 9, 10)).toBe('left');
+  });
+});
+
+describe('Bộ đề 3 (FA Quiz Đề 2) & Chế độ trộn full', () => {
+  it('gom đủ 40 trạm sẵn sàng từ cả 3 bộ, bỏ qua 13 trạm nháp và trộn không lặp', async () => {
+    const testDb = new ChayTramDatabase(`test-fullmix-${Date.now()}`);
+    await seedSampleDataIfEmpty(testDb);
+
+    const sets = await testDb.stationSets.orderBy('order').toArray();
+    const stations = await testDb.stations.toArray();
+
+    expect(sets).toHaveLength(3);
+    expect(stations).toHaveLength(53);
+
+    // Bộ 3 (Đề 2 FA Quiz) có 7 hình và 177 câu hỏi (bao gồm Q21 Tĩnh mạch đầu & Q80 Cơ nâng vai)
+    const set3Stations = stations.filter((s) => s.setId === sets[2].id);
+    expect(set3Stations).toHaveLength(7);
+    expect(countReadyQuestions(set3Stations)).toBe(177);
+
+    const readyPool = getFullMixReadyStations(sets, stations);
+    // 14 (Bộ 1) + 19 (Bộ 2) + 7 (Bộ 3) = 40 trạm sẵn sàng
+    expect(readyPool).toHaveLength(40);
+    expect(new Set(readyPool.map((s) => s.setId)).size).toBe(3);
+
+    // Trộn full 40 trạm: không lặp, không sót
+    const fullRun = selectFullMixStations(sets, stations, 40);
+    expect(fullRun).toHaveLength(40);
+    expect(new Set(fullRun.map((s) => s.id)).size).toBe(40);
+
+    // Phân loại nhóm cấu trúc cho các chi tiết mới của Bộ 3
+    expect(classifyStructureCategory('Đám rối cổ')).toBe('nerve');
+    expect(classifyStructureCategory('Các nhánh gò má')).toBe('nerve');
+    expect(classifyStructureCategory('Ống tuyến mang tai')).toBe('gland');
+    expect(classifyStructureCategory('Tuyến dưới hàm')).toBe('gland');
+
+    await testDb.delete();
   });
 });

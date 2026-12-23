@@ -25,6 +25,7 @@ export type StructureCategory =
   | 'vein'
   | 'nerve'
   | 'muscle'
+  | 'gland'
   | 'fracture'
   | 'bone'
   | 'landmark'
@@ -67,9 +68,24 @@ export function classifyStructureCategory(answer: string): StructureCategory {
     norm.startsWith('tk ') ||
     norm.includes('hạch ') ||
     norm.includes('thừng nhĩ') ||
-    norm.includes('rễ vận động')
+    norm.includes('rễ vận động') ||
+    norm.includes('quai cổ') ||
+    norm.includes('đám rối cổ') ||
+    norm.includes('đám rối cánh tay') ||
+    norm.includes('đám rối mang tai') ||
+    norm === 'các nhánh thái dương' ||
+    norm === 'các nhánh gò má' ||
+    norm === 'các nhánh má' ||
+    norm === 'nhánh bờ hàm dưới' ||
+    norm === 'nhánh cổ'
   ) {
     return 'nerve';
+  }
+  if (
+    norm.includes('tuyến ') ||
+    norm.startsWith('ống tuyến')
+  ) {
+    return 'gland';
   }
   if (
     norm.startsWith('cơ ') ||

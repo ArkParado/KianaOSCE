@@ -1,11 +1,17 @@
 import React from 'react';
-import { FolderKanban, History, Play } from 'lucide-react';
+import { FolderKanban, History, Palette, Play, Snowflake, TreePine } from 'lucide-react';
+import { SnowfallOverlay } from './SnowfallOverlay';
 
 export type NavTab = 'exam' | 'manage' | 'history';
+export type AppTheme = 'christmas' | 'default';
 
 interface LayoutProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
+  theme: AppTheme;
+  onToggleTheme: () => void;
+  snowEnabled: boolean;
+  onToggleSnow: () => void;
   hideNav?: boolean;
   children: React.ReactNode;
 }
@@ -15,15 +21,25 @@ const TAB_ORDER: NavTab[] = ['exam', 'manage', 'history'];
 export const Layout: React.FC<LayoutProps> = ({
   activeTab,
   onSelectTab,
+  theme,
+  onToggleTheme,
+  snowEnabled,
+  onToggleSnow,
   hideNav = false,
   children,
 }) => {
   const activeTabIndex = Math.max(0, TAB_ORDER.indexOf(activeTab));
+  const isChristmas = theme === 'christmas';
 
   return (
-    <div className="min-h-screen app-blueprint-bg text-[var(--md-sys-color-on-surface)] flex flex-col">
+    <div
+      data-app-theme={theme}
+      className={`min-h-screen ${isChristmas ? 'app-christmas-bg' : 'app-blueprint-bg'} text-[var(--md-sys-color-on-surface)] flex flex-col transition-colors duration-300`}
+    >
+      <SnowfallOverlay enabled={snowEnabled} />
+
       {!hideNav && (
-        <header className="hidden sm:block sticky top-0 z-30 border-b border-slate-200 bg-[var(--md-sys-color-surface)] shadow-[0_6px_18px_rgba(8,22,58,0.22)]">
+        <header className="hidden sm:block sticky top-0 z-30 border-b border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] shadow-[0_6px_18px_rgba(8,22,58,0.22)]">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="flex items-center gap-3">
               <a
@@ -53,53 +69,95 @@ export const Layout: React.FC<LayoutProps> = ({
               </div>
             </div>
 
-            <nav className="relative grid grid-cols-3 rounded-full bg-[var(--md-sys-color-surface-container)] p-1 border border-[var(--md-sys-color-outline-variant)]">
-              {/* Viên thuốc trượt mượt giữa 3 tab trên desktop */}
-              <div
-                aria-hidden="true"
-                className="tab-pill-slider pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-8px)/3)] rounded-full bg-[var(--md-sys-color-primary)] shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)]"
-                style={{ transform: `translateX(${activeTabIndex * 100}%)` }}
-              />
-              <button
-                type="button"
-                onClick={() => onSelectTab('exam')}
-                className={`relative z-10 overflow-hidden inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-200 cursor-pointer ${
-                  activeTab === 'exam'
-                    ? 'text-[var(--md-sys-color-on-primary)]'
-                    : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
-                }`}
-              >
-                <md-ripple />
-                <Play className="h-4 w-4 shrink-0" />
-                Chạy trạm
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectTab('manage')}
-                className={`relative z-10 overflow-hidden inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-200 cursor-pointer ${
-                  activeTab === 'manage'
-                    ? 'text-[var(--md-sys-color-on-primary)]'
-                    : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
-                }`}
-              >
-                <md-ripple />
-                <FolderKanban className="h-4 w-4 shrink-0" />
-                Bộ trạm
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectTab('history')}
-                className={`relative z-10 overflow-hidden inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-200 cursor-pointer ${
-                  activeTab === 'history'
-                    ? 'text-[var(--md-sys-color-on-primary)]'
-                    : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
-                }`}
-              >
-                <md-ripple />
-                <History className="h-4 w-4 shrink-0" />
-                Lịch sử
-              </button>
-            </nav>
+            <div className="flex items-center gap-2.5">
+              {/* Nút bật/tắt tuyết rơi & chuyển theme Noel / Mặc định */}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onToggleSnow}
+                  data-testid="toggle-snow-btn"
+                  aria-pressed={snowEnabled}
+                  title={snowEnabled ? 'Tắt hiệu ứng tuyết rơi' : 'Bật hiệu ứng tuyết rơi'}
+                  className={`relative overflow-hidden inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                    snowEnabled
+                      ? 'border-[var(--md-sys-color-secondary)] bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)]'
+                      : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
+                  }`}
+                >
+                  <md-ripple />
+                  <Snowflake className={`h-3.5 w-3.5 shrink-0 ${snowEnabled ? 'animate-spin [animation-duration:9s]' : 'opacity-60'}`} />
+                  <span className="hidden md:inline">{snowEnabled ? 'Tuyết: Bật' : 'Tuyết: Tắt'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  data-testid="toggle-theme-btn"
+                  title={isChristmas ? 'Đổi sang giao diện mặc định' : 'Đổi sang giao diện Noel'}
+                  className={`relative overflow-hidden inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                    isChristmas
+                      ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+                      : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
+                  }`}
+                >
+                  <md-ripple />
+                  {isChristmas ? (
+                    <TreePine className="h-3.5 w-3.5 shrink-0 text-[var(--md-sys-color-secondary)]" />
+                  ) : (
+                    <Palette className="h-3.5 w-3.5 shrink-0 text-[var(--md-sys-color-primary)]" />
+                  )}
+                  <span className="hidden md:inline">{isChristmas ? 'Theme Noel' : 'Theme Mặc định'}</span>
+                </button>
+              </div>
+
+              <nav className="relative grid grid-cols-3 rounded-full bg-[var(--md-sys-color-surface-container)] p-1 border border-[var(--md-sys-color-outline-variant)]">
+                {/* Viên thuốc trượt mượt giữa 3 tab trên desktop */}
+                <div
+                  aria-hidden="true"
+                  className="tab-pill-slider pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-8px)/3)] rounded-full bg-[var(--md-sys-color-primary)] shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)]"
+                  style={{ transform: `translateX(${activeTabIndex * 100}%)` }}
+                />
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('exam')}
+                  className={`relative z-10 overflow-hidden inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-200 cursor-pointer ${
+                    activeTab === 'exam'
+                      ? 'text-[var(--md-sys-color-on-primary)]'
+                      : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
+                  }`}
+                >
+                  <md-ripple />
+                  <Play className="h-4 w-4 shrink-0" />
+                  Chạy trạm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('manage')}
+                  className={`relative z-10 overflow-hidden inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-200 cursor-pointer ${
+                    activeTab === 'manage'
+                      ? 'text-[var(--md-sys-color-on-primary)]'
+                      : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
+                  }`}
+                >
+                  <md-ripple />
+                  <FolderKanban className="h-4 w-4 shrink-0" />
+                  Bộ trạm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('history')}
+                  className={`relative z-10 overflow-hidden inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-200 cursor-pointer ${
+                    activeTab === 'history'
+                      ? 'text-[var(--md-sys-color-on-primary)]'
+                      : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-black/5'
+                  }`}
+                >
+                  <md-ripple />
+                  <History className="h-4 w-4 shrink-0" />
+                  Lịch sử
+                </button>
+              </nav>
+            </div>
           </div>
         </header>
       )}
@@ -107,10 +165,46 @@ export const Layout: React.FC<LayoutProps> = ({
       <main
         className={
           hideNav
-            ? 'flex-1'
-            : 'mx-auto w-full max-w-6xl flex-1 px-3 sm:px-4 pt-4 pb-24 sm:py-6 overflow-x-clip'
+            ? 'relative z-10 flex-1'
+            : 'relative z-10 mx-auto w-full max-w-6xl flex-1 px-3 sm:px-4 pt-3 pb-24 sm:py-6 overflow-x-clip'
         }
       >
+        {/* Nút gọn bật/tắt tuyết rơi & đổi theme trên mobile (không làm chật bottom nav icon) */}
+        {!hideNav && (
+          <div className="sm:hidden flex items-center justify-end gap-2 mb-3">
+            <button
+              type="button"
+              onClick={onToggleSnow}
+              data-testid="mobile-toggle-snow-btn"
+              aria-pressed={snowEnabled}
+              className={`paper-sheet relative overflow-hidden inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                snowEnabled
+                  ? 'text-[var(--md-sys-color-secondary)]'
+                  : 'text-[var(--md-sys-color-on-surface-variant)]'
+              }`}
+            >
+              <md-ripple />
+              <Snowflake className={`h-3.5 w-3.5 shrink-0 ${snowEnabled ? '' : 'opacity-55'}`} />
+              <span>{snowEnabled ? 'Tắt tuyết' : 'Bật tuyết'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              data-testid="mobile-toggle-theme-btn"
+              className="paper-sheet relative overflow-hidden inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-[var(--md-sys-color-primary)] transition cursor-pointer"
+            >
+              <md-ripple />
+              {isChristmas ? (
+                <TreePine className="h-3.5 w-3.5 shrink-0 text-[var(--md-sys-color-secondary)]" />
+              ) : (
+                <Palette className="h-3.5 w-3.5 shrink-0 text-[var(--md-sys-color-primary)]" />
+              )}
+              <span>{isChristmas ? 'Theme Noel' : 'Mặc định'}</span>
+            </button>
+          </div>
+        )}
+
         {children}
       </main>
 

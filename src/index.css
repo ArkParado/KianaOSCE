@@ -39,6 +39,29 @@
   --md-text-button-label-text-weight: 600;
 }
 
+/* Material Design 3 — Theme Giáng sinh (Noel mặc định) */
+:root[data-theme="christmas"] {
+  --md-sys-color-primary: #b91c1c;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #ffdad6;
+  --md-sys-color-on-primary-container: #410002;
+  --md-sys-color-secondary: #1b6b3a;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #d8f3dc;
+  --md-sys-color-on-secondary-container: #0b3b1e;
+  --md-sys-color-error: #991b1b;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #fee2e2;
+  --md-sys-color-on-error-container: #450a0a;
+  --md-sys-color-surface: #fffdf9;
+  --md-sys-color-surface-container-low: #fbf6ef;
+  --md-sys-color-surface-container: #f5ece1;
+  --md-sys-color-on-surface: #201a18;
+  --md-sys-color-on-surface-variant: #574640;
+  --md-sys-color-outline: #85736c;
+  --md-sys-color-outline-variant: #dccbc2;
+}
+
 @layer base {
   html,
   body {
@@ -72,6 +95,14 @@
   background-attachment: fixed;
 }
 
+.app-christmas-bg {
+  background-color: #b83b24;
+  background-image: url('./assets/bg-christmas.webp');
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+}
+
 /* Hiệu ứng tờ giấy thi phẳng, sắc nét, đổ bóng sâu (không kính mờ) */
 .paper-sheet {
   background-color: var(--md-sys-color-surface);
@@ -82,6 +113,14 @@
     0 20px 40px -12px rgba(5, 15, 45, 0.28);
 }
 
+:root[data-theme="christmas"] .paper-sheet {
+  border-color: #e4d4c8;
+  box-shadow:
+    0 2px 4px rgba(72, 18, 10, 0.16),
+    0 10px 24px rgba(72, 18, 10, 0.24),
+    0 20px 40px -12px rgba(48, 10, 6, 0.30);
+}
+
 .paper-sheet-lg {
   background-color: var(--md-sys-color-surface);
   border: 1px solid #d5d9e2;
@@ -89,6 +128,14 @@
     0 4px 8px rgba(8, 22, 58, 0.16),
     0 14px 30px rgba(8, 22, 58, 0.26),
     0 28px 54px -14px rgba(4, 12, 38, 0.34);
+}
+
+:root[data-theme="christmas"] .paper-sheet-lg {
+  border-color: #e2d0c3;
+  box-shadow:
+    0 4px 8px rgba(72, 18, 10, 0.18),
+    0 14px 30px rgba(72, 18, 10, 0.28),
+    0 28px 54px -14px rgba(48, 10, 6, 0.36);
 }
 
 /* Mobile (< 1024px): gộp Hình và Phần trả lời chung 1 tờ giấy; Desktop (>= 1024px): tách 2 tờ giấy riêng */

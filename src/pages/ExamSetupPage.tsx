@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, FastForward, Play, RotateCcw, Shuffle } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, FastForward, Layers, Play, RotateCcw, Shuffle } from 'lucide-react';
 import {
   getReadyQuestions,
   isStationReady,
@@ -10,6 +10,12 @@ import {
 } from '../types';
 import { listAllStations, listStationSets } from '../db/repository';
 import { shuffleArray } from '../utils/shuffle';
+import {
+  countReadyQuestions,
+  FULL_MIX_SET_ID,
+  FULL_MIX_SET_NAME,
+  getFullMixReadyStations,
+} from '../utils/fullMix';
 import { prepareMcqStations, type ExcludedMcqQuestion } from '../utils/mcq';
 import { pickOneRandomQuestionPerStation } from '../utils/typing';
 import { unlockAudio } from '../utils/bell';
@@ -38,13 +44,19 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
     pendingConfig: ActiveExamConfig;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const lastSingleSetIdRef = useRef<string>('');
 
   const load = useCallback(async () => {
     const [sList, stList] = await Promise.all([listStationSets(), listAllStations()]);
     setSets(sList);
     setAllStations(stList);
     if (sList.length > 0) {
-      setSelectedSetId((prev) => (prev && sList.some((s) => s.id === prev) ? prev : sList[0].id));
+      setSelectedSetId((prev) => {
+        if (prev === FULL_MIX_SET_ID) return prev;
+        const valid = prev && sList.some((s) => s.id === prev) ? prev : sList[0].id;
+        lastSingleSetIdRef.current = valid;
+        return valid;
+      });
     }
   }, []);
 
@@ -52,22 +64,41 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
     load();
   }, [load]);
 
+  const isFullMix = selectedSetId === FULL_MIX_SET_ID;
+
   const selectedSet = useMemo(
-    () => sets.find((s) => s.id === selectedSetId) ?? null,
-    [sets, selectedSetId],
+    () => (isFullMix ? null : sets.find((s) => s.id === selectedSetId) ?? null),
+    [isFullMix, sets, selectedSetId],
+  );
+
+  const allReadyStations = useMemo(
+    () => getFullMixReadyStations(sets, allStations),
+    [sets, allStations],
+  );
+
+  const allReadyQuestionsCount = useMemo(
+    () => countReadyQuestions(allReadyStations),
+    [allReadyStations],
+  );
+
+  const setsWithReadyCount = useMemo(
+    () => new Set(allReadyStations.map((st) => st.setId)).size,
+    [allReadyStations],
   );
 
   const setStations = useMemo(
     () =>
-      allStations
-        .filter((st) => st.setId === selectedSetId)
-        .sort((a, b) => a.order - b.order),
-    [allStations, selectedSetId],
+      isFullMix
+        ? allStations
+        : allStations
+            .filter((st) => st.setId === selectedSetId)
+            .sort((a, b) => a.order - b.order),
+    [allStations, isFullMix, selectedSetId],
   );
 
   const readyStations = useMemo(
-    () => setStations.filter(isStationReady),
-    [setStations],
+    () => (isFullMix ? allReadyStations : setStations.filter(isStationReady)),
+    [allReadyStations, isFullMix, setStations],
   );
 
   const wrongStationsInSet = useMemo(
@@ -76,9 +107,41 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
   );
 
   const allWrongStations = useMemo(
-    () => allStations.filter((st) => st.needsReview && isStationReady(st)),
-    [allStations],
+    () => allReadyStations.filter((st) => st.needsReview),
+    [allReadyStations],
   );
+
+  const quickCountPresets = useMemo(() => {
+    const max = readyStations.length;
+    if (max <= 1) return [];
+    const base = [10, 20].filter((n) => n < max);
+    return [...base, max];
+  }, [readyStations.length]);
+
+  const handleToggleFullMix = (enabled: boolean) => {
+    if (enabled) {
+      if (selectedSetId && selectedSetId !== FULL_MIX_SET_ID) {
+        lastSingleSetIdRef.current = selectedSetId;
+      }
+      setSelectedSetId(FULL_MIX_SET_ID);
+      setShuffleEnabled(true);
+    } else {
+      const fallbackId =
+        lastSingleSetIdRef.current && sets.some((s) => s.id === lastSingleSetIdRef.current)
+          ? lastSingleSetIdRef.current
+          : (sets[0]?.id ?? '');
+      setSelectedSetId(fallbackId);
+    }
+  };
+
+  const handleSelectSetChange = (value: string) => {
+    if (value === FULL_MIX_SET_ID) {
+      handleToggleFullMix(true);
+    } else {
+      lastSingleSetIdRef.current = value;
+      setSelectedSetId(value);
+    }
+  };
 
   useEffect(() => {
     setStationCount(readyStations.length > 0 ? Math.min(10, readyStations.length) : 1);
@@ -162,12 +225,16 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
   };
 
   const handleStartNormal = () => {
+    if (isFullMix) {
+      launchStations(allReadyStations, allStations, FULL_MIX_SET_ID, FULL_MIX_SET_NAME, false);
+      return;
+    }
     if (!selectedSet) return;
     launchStations(readyStations, setStations, selectedSet.id, selectedSet.name, false);
   };
 
   const handleStartReviewWrong = () => {
-    if (wrongStationsInSet.length > 0 && selectedSet) {
+    if (!isFullMix && wrongStationsInSet.length > 0 && selectedSet) {
       launchStations(
         wrongStationsInSet,
         setStations,
@@ -215,27 +282,68 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
         </div>
 
         {/* Chọn bộ trạm */}
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <label htmlFor="select-set" className="block text-sm font-bold text-slate-800">
             Chọn bộ trạm
           </label>
           <select
             id="select-set"
             value={selectedSetId}
-            onChange={(e) => setSelectedSetId(e.target.value)}
+            onChange={(e) => handleSelectSetChange(e.target.value)}
             className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
           >
+            {sets.length > 1 && (
+              <option value={FULL_MIX_SET_ID}>
+                Trộn full — Tất cả bộ trạm ({allReadyStations.length} trạm sẵn sàng • {setsWithReadyCount} bộ)
+              </option>
+            )}
             {sets.map((s) => {
-              const countReady = allStations.filter(
+              const readyList = allStations.filter(
                 (st) => st.setId === s.id && isStationReady(st),
-              ).length;
+              );
+              const qCount = countReadyQuestions(readyList);
               return (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({countReady} trạm sẵn sàng)
+                  {s.name} ({readyList.length} trạm sẵn sàng • {qCount} chi tiết)
                 </option>
               );
             })}
           </select>
+
+          {/* Chế độ trộn full: gộp toàn bộ các bộ trạm */}
+          {sets.length > 1 && (
+            <div
+              data-testid="full-mix-card"
+              className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-sm font-semibold transition-colors ${
+                isFullMix
+                  ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/55 text-[var(--md-sys-color-on-primary-container)]'
+                  : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-slate-900'
+              }`}
+            >
+              <div className="flex items-start gap-2.5">
+                <Layers className="h-4 w-4 mt-0.5 shrink-0 text-[var(--md-sys-color-primary)]" />
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>Chế độ trộn full</span>
+                    {isFullMix && (
+                      <span className="rounded-full bg-[var(--md-sys-color-primary)] px-2 py-0.5 text-[11px] font-bold text-[var(--md-sys-color-on-primary)]">
+                        Đang bật
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-xs font-normal text-[var(--md-sys-color-on-surface-variant)]">
+                    Gộp và xáo trộn toàn bộ {allReadyStations.length} trạm sẵn sàng ({allReadyQuestionsCount} chi tiết) từ {setsWithReadyCount} bộ trạm; trắc nghiệm lấy nhiễu cùng nhóm trên toàn kho.
+                  </p>
+                </div>
+              </div>
+              <MdSwitchControl
+                checked={isFullMix}
+                onChange={handleToggleFullMix}
+                ariaLabel="Bật chế độ trộn full tất cả bộ trạm"
+              />
+            </div>
+          )}
+
           {setStations.length > readyStations.length && (
             <p className="text-xs text-amber-700">
               Lưu ý: Có {setStations.length - readyStations.length} trạm nháp chưa có đáp án sẽ
@@ -267,6 +375,28 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
               }}
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium focus:border-sky-500 focus:outline-none"
             />
+            {quickCountPresets.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {quickCountPresets.map((preset) => {
+                  const active = stationCount === preset;
+                  const isAll = preset === readyStations.length;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setStationCount(preset)}
+                      className={`rounded-full px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
+                        active
+                          ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+                          : 'bg-[var(--md-sys-color-surface-container-low)] text-slate-700 border border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-primary-container)]/50'
+                      }`}
+                    >
+                      {isAll ? `Tất cả (${preset})` : `${preset} trạm`}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -344,7 +474,7 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
               }}
               className={`rounded-xl border p-4 text-left transition cursor-pointer ${
                 mode === 'paper'
-                  ? 'border-sky-600 bg-sky-50 ring-2 ring-sky-500/20'
+                  ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/50 ring-2 ring-[var(--md-sys-color-primary)]/20'
                   : 'border-slate-200 bg-white hover:bg-slate-50'
               }`}
             >
@@ -367,7 +497,7 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
               }}
               className={`rounded-xl border p-4 text-left transition cursor-pointer ${
                 mode === 'typing'
-                  ? 'border-sky-600 bg-sky-50 ring-2 ring-sky-500/20'
+                  ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/50 ring-2 ring-[var(--md-sys-color-primary)]/20'
                   : 'border-slate-200 bg-white hover:bg-slate-50'
               }`}
             >
@@ -390,7 +520,7 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
               }}
               className={`rounded-xl border p-4 text-left transition cursor-pointer ${
                 mode === 'mcq'
-                  ? 'border-sky-600 bg-sky-50 ring-2 ring-sky-500/20'
+                  ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/50 ring-2 ring-[var(--md-sys-color-primary)]/20'
                   : 'border-slate-200 bg-white hover:bg-slate-50'
               }`}
             >
