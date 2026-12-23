@@ -240,8 +240,21 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
             imageId={prepared.station.imageId}
             annotations={prepared.station.annotations}
             revealMasks={false}
+            enableZoom={interactive}
             maxHeightClass="max-h-[38vh] sm:max-h-[46vh] lg:max-h-[72vh]"
             alt="Hình ảnh trạm thi"
+            lightboxHeaderExtra={
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-black tabular-nums ${
+                  timeline.isWarning
+                    ? 'bg-red-600 text-white animate-pulse'
+                    : 'bg-white/15 text-white'
+                }`}
+              >
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                {formatRemainingSeconds(timeline.remainingMs)}
+              </span>
+            }
           />
         </div>
 
