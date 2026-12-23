@@ -15,6 +15,7 @@ import { StationImageView } from '../components/StationImageView';
 import { StationSnakeTracker } from '../components/StationSnakeTracker';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { MdButton, MdProgress } from '../components/md3';
+import { ClawdMascot, type ClawdVariant } from '../components/ClawdMascot';
 
 export interface ExamRunOutput {
   config: ActiveExamConfig;
@@ -328,12 +329,13 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
   if (timeline.phase === 'countdown') {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center p-6">
-        <div className="paper-sheet-lg flex flex-col items-center rounded-[32px] px-10 py-10 text-center max-w-md w-full">
+        <div className="paper-sheet-lg flex flex-col items-center rounded-[32px] px-8 sm:px-10 py-8 sm:py-10 text-center max-w-md w-full">
+          <ClawdMascot variant="sprint" className="h-20 w-20 sm:h-24 sm:w-24 mb-2" />
           <p className="text-xs sm:text-sm font-extrabold uppercase tracking-widest text-[var(--md-sys-color-primary)]">
             Chuẩn bị bắt đầu chạy trạm
           </p>
           <div
-            className="mt-6 flex h-36 w-36 items-center justify-center rounded-full bg-[var(--md-sys-color-primary-container)] text-7xl font-black tabular-nums text-[var(--md-sys-color-on-primary-container)] shadow-inner"
+            className="mt-5 flex h-32 w-32 sm:h-36 sm:w-36 items-center justify-center rounded-full bg-[var(--md-sys-color-primary-container)] text-6xl sm:text-7xl font-black tabular-nums text-[var(--md-sys-color-on-primary-container)] shadow-inner"
             aria-live="assertive"
           >
             {timeline.countdownSeconds}
@@ -406,6 +408,16 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
     Math.min(1, timeline.remainingMs / STATION_DURATION_MS),
   );
 
+  // Linh vật Clawd phản ứng theo trạng thái thực tế của lượt chạy trạm
+  const activeClawdVariant: ClawdVariant =
+    timeline.phase === 'transition'
+      ? 'dash'
+      : timeline.isWarning
+        ? 'panic'
+        : config.mode === 'typing'
+          ? 'typing'
+          : 'think';
+
   return (
     <div className="flex min-h-screen w-full items-start lg:items-center justify-center p-2.5 sm:p-5 lg:p-7">
       {/* Desktop: 3 tờ giấy thi; Mobile: Thanh trạng thái + thời gian gọn ở trên -> Thẻ gộp Hình & Trả lời -> Tiến độ ở dưới */}
@@ -459,20 +471,26 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
 
               {/* Khối thời gian: gọn nằm ngang trên mobile, dọc lớn trên desktop */}
               <div
-                className={`rounded-2xl px-3.5 py-2.5 lg:p-4 transition-colors shadow-sm ${
+                className={`rounded-2xl px-3 py-2 lg:p-4 transition-colors shadow-sm ${
                   timeline.isWarning
                     ? 'bg-[var(--md-sys-color-error)] text-[var(--md-sys-color-on-error)]'
                     : 'bg-slate-900 text-white'
                 }`}
               >
-                <div className="flex items-center justify-between gap-3 lg:block lg:text-center">
-                  <div className="min-w-0 flex-1 space-y-1.5 lg:space-y-0">
-                    <div className="flex items-center lg:justify-center gap-1.5 text-[11px] sm:text-xs font-semibold uppercase tracking-wider opacity-85">
-                      <Clock className="h-3.5 w-3.5 shrink-0" />
-                      <span>Thời gian còn lại</span>
-                    </div>
-                    <div className="lg:hidden">
-                      <MdProgress value={remainingRatio} warning={timeline.isWarning} />
+                <div className="flex items-center justify-between gap-2.5 lg:block lg:text-center">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1 lg:block">
+                    <ClawdMascot
+                      variant={activeClawdVariant}
+                      className="h-10 w-10 lg:h-14 lg:w-14 lg:mx-auto lg:mb-1"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1.5 lg:space-y-0">
+                      <div className="flex items-center lg:justify-center gap-1.5 text-[11px] sm:text-xs font-semibold uppercase tracking-wider opacity-85">
+                        <Clock className="h-3.5 w-3.5 shrink-0" />
+                        <span>Thời gian còn lại</span>
+                      </div>
+                      <div className="lg:hidden">
+                        <MdProgress value={remainingRatio} warning={timeline.isWarning} />
+                      </div>
                     </div>
                   </div>
                   <div
@@ -582,6 +600,14 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
                 </div>
                 <div className={`${inAnimClass} absolute inset-0 pointer-events-none`}>
                   {renderStationPanels(nextStation, timeline.nextStationIndex, false)}
+                </div>
+                <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+                  <div className="paper-sheet flex items-center gap-2 rounded-full px-4 py-1.5 shadow-lg">
+                    <ClawdMascot variant="dash" className="h-10 w-10" />
+                    <span className="text-xs sm:text-sm font-extrabold text-[var(--md-sys-color-primary)]">
+                      Chuyển sang trạm {timeline.nextStationIndex + 1}...
+                    </span>
+                  </div>
                 </div>
               </div>
             ) : (

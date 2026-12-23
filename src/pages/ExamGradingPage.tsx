@@ -10,6 +10,7 @@ import { saveCompletedExamSession } from '../db/repository';
 import { isTypedAnswerCorrect } from '../utils/typing';
 import { StationImageView } from '../components/StationImageView';
 import { MdButton } from '../components/md3';
+import { ClawdMascot, type ClawdVariant } from '../components/ClawdMascot';
 import type { ExamRunOutput } from './ExamRunnerPage';
 
 interface ExamGradingPageProps {
@@ -154,6 +155,15 @@ export const ExamGradingPage: React.FC<ExamGradingPageProps> = ({
 
   const scorePct = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
 
+  const resultClawdVariant: ClawdVariant =
+    !isAborted && !savedSession && config.mode === 'paper'
+      ? 'read'
+      : scorePct >= 80
+        ? 'podium'
+        : scorePct >= 50
+          ? 'thumbsUp'
+          : 'sob';
+
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-10">
       {/* Banner tóm tắt kết quả / trạng thái chấm */}
@@ -179,12 +189,15 @@ export const ExamGradingPage: React.FC<ExamGradingPageProps> = ({
             </p>
           </div>
 
-          <div className="rounded-2xl bg-slate-900 px-5 py-3 text-center text-white shadow-sm">
-            <div className="text-xs uppercase tracking-wide text-slate-300">Điểm số</div>
-            <div className="text-2xl sm:text-3xl font-black tabular-nums">
-              {correctCount} / {totalQuestions}
+          <div className="flex items-center gap-3">
+            <ClawdMascot variant={resultClawdVariant} className="h-16 w-16 sm:h-20 sm:w-20" />
+            <div className="rounded-2xl bg-slate-900 px-5 py-3 text-center text-white shadow-sm">
+              <div className="text-xs uppercase tracking-wide text-slate-300">Điểm số</div>
+              <div className="text-2xl sm:text-3xl font-black tabular-nums">
+                {correctCount} / {totalQuestions}
+              </div>
+              <div className="text-xs font-semibold text-sky-400">{scorePct}%</div>
             </div>
-            <div className="text-xs font-semibold text-sky-400">{scorePct}%</div>
           </div>
         </div>
 

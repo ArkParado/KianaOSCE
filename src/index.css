@@ -229,3 +229,9 @@
     transition: none !important;
   }
 }
+
+/* Giữ nét pixel sắc nét cho bộ GIF Clawd 400 */
+.clawd-pixel {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}

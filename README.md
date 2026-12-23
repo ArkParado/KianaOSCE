@@ -38,3 +38,6 @@ npm test
   - **Trắc nghiệm:** 4 lựa chọn xáo trộn với đáp án nhiễu nâng cao cùng nhóm cấu trúc, chấm tự động.
 - **Lịch sử & Ôn lại trạm sai:** lưu lượt đã chấm, biểu đồ điểm theo thời gian, ôn lại trạm sai (rời danh sách sai sau 2 lượt liên tiếp làm đúng toàn bộ).
 - **Bộ trạm mặc định:** tích hợp sẵn bộ Giải phẫu Đầu Mặt Cổ (27 hình ảnh đã cắt nền, gồm 14 trạm sẵn sàng có đáp án và 13 trạm nháp).
+
+## Ghi công tài nguyên
+- Hoạt ảnh linh vật pixel-art: [Clawd 400](https://github.com/khiqwq/clawd-400) by 风花叶 — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

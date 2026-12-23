@@ -14,6 +14,7 @@ import { prepareMcqStations, type ExcludedMcqQuestion } from '../utils/mcq';
 import { pickOneRandomQuestionPerStation } from '../utils/typing';
 import { unlockAudio } from '../utils/bell';
 import { MdButton, MdSwitchControl } from '../components/md3';
+import { ClawdMascot } from '../components/ClawdMascot';
 
 interface ExamSetupPageProps {
   onStartExam: (config: ActiveExamConfig) => void;
@@ -188,6 +189,7 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
   if (sets.length === 0) {
     return (
       <div className="paper-sheet rounded-[28px] p-8 text-center space-y-4">
+        <ClawdMascot variant="read" className="h-20 w-20 mx-auto" />
         <h2 className="text-lg font-bold text-slate-900">Chưa có bộ trạm nào</h2>
         <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">
           Hãy vào mục Quản lý bộ trạm để tạo bộ mới hoặc nhập dữ liệu.
@@ -202,11 +204,14 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="paper-sheet-lg rounded-[28px] p-5 sm:p-7 space-y-6">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">Thiết lập lượt chạy trạm</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Mỗi trạm kéo dài đúng 45 giây. Hết giờ sẽ reo chuông và tự động chuyển trạm.
-          </p>
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900">Thiết lập lượt chạy trạm</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Mỗi trạm kéo dài đúng 45 giây. Hết giờ sẽ reo chuông và tự động chuyển trạm.
+            </p>
+          </div>
+          <ClawdMascot variant="doctor" className="h-14 w-14 sm:h-16 sm:w-16" />
         </div>
 
         {/* Chọn bộ trạm */}

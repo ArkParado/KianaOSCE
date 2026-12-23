@@ -5,6 +5,7 @@ import { deleteExamSession, listExamSessions } from '../db/repository';
 import { ScoreChart } from '../components/ScoreChart';
 import { StationImageView } from '../components/StationImageView';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ClawdMascot } from '../components/ClawdMascot';
 
 export const HistoryPage: React.FC = () => {
   const [sessions, setSessions] = useState<ExamSession[]>([]);
@@ -151,8 +152,11 @@ export const HistoryPage: React.FC = () => {
         </h2>
 
         {sessions.length === 0 ? (
-          <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-            Chưa có lượt thi nào được lưu. Kết quả sẽ xuất hiện ở đây sau khi bạn hoàn thành và chấm xong lượt chạy trạm.
+          <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500 space-y-3">
+            <ClawdMascot variant="read" className="h-20 w-20 mx-auto" />
+            <p>
+              Chưa có lượt thi nào được lưu. Kết quả sẽ xuất hiện ở đây sau khi bạn hoàn thành và chấm xong lượt chạy trạm.
+            </p>
           </div>
         ) : (
           <div className="space-y-3">
