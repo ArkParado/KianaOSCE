@@ -12,7 +12,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg'],
+      includeAssets: ['favicon.png', 'apple-touch-icon.png'],
       manifest: {
         name: 'Ôn Thi Chạy Trạm',
         short_name: 'Chạy Trạm',
@@ -25,9 +25,14 @@ export default defineConfig({
         lang: 'vi',
         icons: [
           {
-            src: 'favicon.svg',
-            sizes: 'any',
-            type: 'image/svg+xml',
+            src: 'favicon.png',
+            sizes: '64x64',
+            type: 'image/png',
+          },
+          {
+            src: 'apple-touch-icon.png',
+            sizes: '192x192',
+            type: 'image/png',
             purpose: 'any maskable',
           },
         ],
