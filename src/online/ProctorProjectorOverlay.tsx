@@ -1,10 +1,13 @@
-import React, { useEffect } from 'react';
-import { Bell, CheckCircle2, Lock, Minimize2, Volume2, VolumeX } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Bell, CheckCircle2, Lock, Minimize2, QrCode, Volume2, VolumeX, X } from 'lucide-react';
 import type { OnlineRoomSnapshot } from '../shared/onlineProtocol';
+import { buildInviteShareLink } from './onlineConfig';
+import { RoomQrCode } from './RoomQrCode';
 import { playBell, unlockAudio } from '../utils/bell';
 
 interface ProctorProjectorOverlayProps {
   snapshot: OnlineRoomSnapshot;
+  serverUrl: string;
   remainingMs: number;
   muted: boolean;
   onToggleMute: () => void;
@@ -13,11 +16,13 @@ interface ProctorProjectorOverlayProps {
 
 export const ProctorProjectorOverlay: React.FC<ProctorProjectorOverlayProps> = ({
   snapshot,
+  serverUrl,
   remainingMs,
   muted,
   onToggleMute,
   onClose,
 }) => {
+  const [showQrModal, setShowQrModal] = useState(false);
   const remainingSec = Math.max(0, Math.ceil(remainingMs / 1000));
   const timerLabel =
     remainingMs > 0 && remainingMs <= 2000
@@ -78,6 +83,15 @@ export const ProctorProjectorOverlay: React.FC<ProctorProjectorOverlayProps> = (
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowQrModal((v) => !v)}
+            data-testid="proctor-projector-qr-btn"
+            className="inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-4 py-2 text-xs font-bold text-sky-300 hover:bg-slate-700 cursor-pointer"
+          >
+            <QrCode className="h-4 w-4" />
+            {showQrModal ? 'Ẩn QR' : 'Mã QR phòng'}
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -195,6 +209,35 @@ export const ProctorProjectorOverlay: React.FC<ProctorProjectorOverlayProps> = (
           </div>
         ))}
       </div>
+      {showQrModal && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setShowQrModal(false)}
+        >
+          <div
+            className="relative flex flex-col items-center rounded-3xl bg-slate-900 border border-slate-700 p-6 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setShowQrModal(false)}
+              aria-label="Đóng mã QR"
+              className="absolute right-3 top-3 rounded-full bg-slate-800 p-2 text-slate-300 hover:bg-slate-700 hover:text-white cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <p className="mb-3 text-sm font-black tracking-wide text-amber-400">
+              QUÉT QR VÀO PHÒNG {snapshot.roomCode}
+            </p>
+            <RoomQrCode
+              url={buildInviteShareLink(snapshot.roomCode, serverUrl)}
+              roomCode={snapshot.roomCode}
+              size={256}
+              caption="Dùng camera điện thoại quét để mở phòng thi"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -177,7 +177,7 @@ export const ManageSetsPage: React.FC = () => {
             />
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--md-sys-color-primary)] px-4 py-2.5 text-sm font-bold text-[var(--md-sys-color-on-primary)] hover:opacity-90 cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               Thêm bộ
@@ -312,7 +312,7 @@ export const ManageSetsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setSelectedSet(s)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-700 cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[var(--md-sys-color-primary)] px-3 py-2 text-xs font-bold text-[var(--md-sys-color-on-primary)] hover:opacity-90 cursor-pointer"
                     >
                       <FolderOpen className="h-3.5 w-3.5" />
                       Mở trạm

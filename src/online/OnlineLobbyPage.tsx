@@ -14,6 +14,7 @@ import {
   Link2,
   LogOut,
   Play,
+  QrCode,
   Shuffle,
   Upload,
   UserMinus,
@@ -34,6 +35,7 @@ import { listAllStations, listStationSets } from '../db/repository';
 import { isStationReady, type StationSet } from '../types';
 import { buildInviteShareLink, resolveOnlineImageUrl } from './onlineConfig';
 import { ClawdSlotAvatar } from './ClawdSlotAvatar';
+import { RoomQrCode } from './RoomQrCode';
 import type { OnlineRoundArchive } from './useOnlineRoom';
 import { unlockAudio } from '../utils/bell';
 import { ClawdMascot } from '../components/ClawdMascot';
@@ -69,6 +71,7 @@ export const OnlineLobbyPage: React.FC<OnlineLobbyPageProps> = ({
 }) => {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [showQrCode, setShowQrCode] = useState(false);
   const [showLastReview, setShowLastReview] = useState(false);
   const [localSets, setLocalSets] = useState<Array<{ set: StationSet; readyCount: number }>>([]);
   const [selectedCustomSetId, setSelectedCustomSetId] = useState<string>('');
@@ -206,6 +209,19 @@ export const OnlineLobbyPage: React.FC<OnlineLobbyPageProps> = ({
                   )}
                   {copiedLink ? 'Đã sao chép link' : 'Link mời nhanh'}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowQrCode((v) => !v)}
+                  data-testid="toggle-room-qr-btn"
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
+                    showQrCode
+                      ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+                      : 'border-[var(--md-sys-color-outline-variant)] bg-white text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <QrCode className="h-3.5 w-3.5" />
+                  {showQrCode ? 'Ẩn mã QR' : 'Mã QR'}
+                </button>
               </div>
             </div>
           </div>
@@ -219,6 +235,28 @@ export const OnlineLobbyPage: React.FC<OnlineLobbyPageProps> = ({
             Rời phòng
           </button>
         </div>
+
+        {showQrCode && (
+          <div className="mt-4 flex flex-col items-center justify-center gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] p-4 sm:flex-row sm:justify-start sm:gap-5">
+            <RoomQrCode
+              url={buildInviteShareLink(snapshot.roomCode, serverUrl)}
+              roomCode={snapshot.roomCode}
+              size={168}
+            />
+            <div className="space-y-1.5 text-center sm:text-left">
+              <p className="text-sm font-extrabold text-[var(--md-sys-color-on-surface)]">
+                Quét mã QR để vào phòng thi {snapshot.roomCode}
+              </p>
+              <p className="text-xs text-[var(--md-sys-color-on-surface-variant)] max-w-sm">
+                Chiếu mã QR này lên màn hình hoặc để bạn cùng lớp giơ camera điện thoại quét — tự
+                động điền sẵn mã phòng, không cần gõ tay.
+              </p>
+              <p className="break-all rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-3 py-1.5 font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+                {buildInviteShareLink(snapshot.roomCode, serverUrl)}
+              </p>
+            </div>
+          </div>
+        )}
 
         {error && (
           <div className="mt-4 rounded-xl bg-[var(--md-sys-color-error-container)] px-4 py-2.5 text-sm font-semibold text-[var(--md-sys-color-on-error-container)]">

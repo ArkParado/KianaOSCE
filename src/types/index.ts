@@ -82,6 +82,8 @@ export interface StationSessionResult {
   stationId: string;
   stationTitle: string;
   imageId: string | null;
+  /** URL ảnh trực tiếp cho lượt thi Online (không cần lưu Blob trùng vào IndexedDB) */
+  imageUrl?: string | null;
   annotations: ImageAnnotation[];
   explanation: string;
   questionResults: QuestionResult[];
@@ -93,6 +95,8 @@ export interface ExamSession {
   setName: string;
   mode: ExamMode;
   isReviewSession: boolean;
+  isOnlineSession?: boolean;
+  roomCode?: string;
   startedAt: number;
   completedAt: number;
   stationOrder: string[];

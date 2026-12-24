@@ -32,7 +32,10 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       aria-labelledby="confirm-dialog-title"
     >
       <div className="paper-sheet-lg w-full max-w-md rounded-[28px] p-6">
-        <h3 id="confirm-dialog-title" className="text-xl font-bold text-slate-900">
+        <h3
+          id="confirm-dialog-title"
+          className="text-xl font-bold text-[var(--md-sys-color-on-surface)]"
+        >
           {title}
         </h3>
         <p className="mt-2.5 text-sm text-[var(--md-sys-color-on-surface-variant)] leading-relaxed whitespace-pre-line">

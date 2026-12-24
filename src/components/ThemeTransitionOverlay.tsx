@@ -134,7 +134,9 @@ export const ThemeTransitionOverlay: React.FC<ThemeTransitionOverlayProps> = ({
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    if (reducedMotion) {
+    const involvesChristmas = transition.from === 'christmas' || transition.to === 'christmas';
+
+    if (reducedMotion || !involvesChristmas) {
       onMidpointRef.current(transition.to);
       onCompleteRef.current(transition.to);
       return;

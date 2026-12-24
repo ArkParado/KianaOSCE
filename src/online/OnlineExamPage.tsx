@@ -1,26 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   CheckCircle2,
   Clock,
-  Eye,
-  Hourglass,
-  Lock,
-  Maximize2,
   OctagonX,
   Send,
   Snowflake,
   Volume2,
   VolumeX,
-  WifiOff,
   X,
 } from 'lucide-react';
 import type { OnlineRoomSnapshot, WaitChatMessage } from '../shared/onlineProtocol';
 import { resolveOnlineImageUrl } from './onlineConfig';
 import { useServerRemainingMs } from './useOnlineRoom';
 import { ConveyorMap } from './ConveyorMap';
-import { ProctorProjectorOverlay } from './ProctorProjectorOverlay';
-import { WaitRoomChat } from './WaitRoomChat';
+import { OnlineProctorView } from './OnlineProctorView';
+import {
+  OnlineCountdownView,
+  OnlineEntryQueueView,
+  OnlinePostWaitView,
+} from './OnlineQueueViews';
 import { StationImageView } from '../components/StationImageView';
 import { ClawdMascot } from '../components/ClawdMascot';
 import { MdButton, MdProgress } from '../components/md3';
@@ -40,14 +38,6 @@ interface OnlineExamPageProps {
 }
 
 const CHOICE_LABELS = ['A', 'B', 'C', 'D'];
-
-function formatWaitDuration(totalSec: number): string {
-  const sec = Math.max(0, Math.round(totalSec));
-  if (sec < 60) return `~${sec} giây`;
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return s > 0 ? `~${m} phút ${s} giây` : `~${m} phút`;
-}
 
 export const OnlineExamPage: React.FC<OnlineExamPageProps> = ({
   snapshot,
@@ -339,347 +329,54 @@ export const OnlineExamPage: React.FC<OnlineExamPageProps> = ({
 
   // 1. Màn hình đếm ngược 3-2-1 chuẩn bị vào phòng
   if (snapshot.phase === 'countdown') {
-    const prepSec = Math.max(1, remainingSec);
-    return (
-      <div className="flex min-h-screen items-center justify-center p-4">
-        <div className="paper-sheet-lg w-full max-w-md rounded-[32px] p-8 text-center">
-          <p className="text-xs font-extrabold uppercase tracking-widest text-[var(--md-sys-color-primary)]">
-            CHUẨN BỊ BẮT ĐẦU CHẠY TRẠM ONLINE
-          </p>
-          <div className="mx-auto mt-5 flex h-28 w-28 items-center justify-center rounded-full bg-[var(--md-sys-color-primary-container)] text-6xl font-black text-[var(--md-sys-color-on-primary-container)] shadow-inner">
-            {prepSec}
-          </div>
-          <div className="mt-4 flex justify-center">
-            <ClawdMascot variant="sprint" className="h-16 w-16" />
-          </div>
-          <p className="mt-3 text-sm font-bold text-[var(--md-sys-color-on-surface)]">
-            {snapshot.you.slot > 0
-              ? `Bạn là thí sinh P${snapshot.you.slot} • ${snapshot.effectiveStationCount} trạm • ${snapshot.settings.stationDurationSec}s/trạm`
-              : `Chế độ Giám thị • ${snapshot.effectiveStationCount} trạm`}
-          </p>
-          <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-            {snapshot.effectiveStationCount} trạm đang được úp kín — P1 sẽ lật mở từng trạm theo thứ
-            tự.
-            {snapshot.you.slot > 1
-              ? ` Bạn sẽ bước vào Trạm 1 sau ${snapshot.you.slot - 1} nhịp.`
-              : ''}
-          </p>
-        </div>
-      </div>
-    );
+    return <OnlineCountdownView snapshot={snapshot} remainingSec={remainingSec} />;
   }
 
   // 2. Chế độ Giám thị (Host tắt hostParticipates)
   if (snapshot.you.queueState === 'proctor') {
-    const proctorFinishedCount = snapshot.players.filter((p) => p.queueState === 'post_wait').length;
-    const proctorTotalParticipants = snapshot.players.filter((p) => p.slot > 0).length;
-
     return (
-      <div className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:px-4">
-        <div className="paper-sheet-lg flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold text-amber-900">
-              <Eye className="h-3.5 w-3.5" />
-              GIÁM THỊ PHÒNG • {snapshot.roomCode}
-            </span>
-            <span
-              className={`rounded-full px-3 py-1 text-sm font-black tabular-nums ${
-                isWarning
-                  ? 'bg-rose-600 text-white animate-pulse'
-                  : 'bg-slate-900 text-white'
-              }`}
-            >
-              {timerLabel}
-            </span>
-            <span className="text-xs font-bold text-[var(--md-sys-color-on-surface-variant)]">
-              Nhịp {snapshot.currentTick}/{snapshot.totalTicks}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setProjectorOpen(true);
-                document.documentElement.requestFullscreen?.().catch(() => {});
-              }}
-              data-testid="proctor-projector-btn"
-              className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-slate-800 cursor-pointer"
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
-              Chế độ Máy chiếu
-            </button>
-          </div>
-          {utilityBar}
-        </div>
-
-        {projectorOpen && (
-          <ProctorProjectorOverlay
-            snapshot={snapshot}
-            remainingMs={remainingMs}
-            muted={muted}
-            onToggleMute={() => {
-              unlockAudio().catch(() => {});
-              setMuted((m) => !m);
-            }}
-            onClose={() => setProjectorOpen(false)}
-          />
-        )}
-
-        <ConveyorMap
-          conveyor={snapshot.conveyor}
-          viewerSlot={0}
-          viewerQueueState="proctor"
-          currentTick={snapshot.currentTick}
-          totalTicks={snapshot.totalTicks}
-        />
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-8 xl:grid-cols-3">
-            {(snapshot.proctorStations ?? []).map((st) => (
-              <div
-                key={st.stationNumber}
-                className="paper-sheet flex flex-col justify-between rounded-2xl p-3"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-extrabold text-[var(--md-sys-color-primary)]">
-                    Trạm {st.stationNumber}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {st.submitted && (
-                      <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                        <CheckCircle2 className="h-2.5 w-2.5" />
-                        Đã nộp
-                      </span>
-                    )}
-                    {st.revealed ? (
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                        Đã lật
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                        <Lock className="h-2.5 w-2.5" />
-                        Ẩn
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-2 flex h-28 items-center justify-center overflow-hidden rounded-xl bg-slate-100">
-                  {st.revealed && st.imagePath ? (
-                    <img
-                      src={resolveOnlineImageUrl(st.imagePath, serverUrl)}
-                      alt={`Trạm ${st.stationNumber}`}
-                      className="h-full w-full object-contain"
-                    />
-                  ) : (
-                    <Lock className="h-7 w-7 text-slate-400" />
-                  )}
-                </div>
-
-                <div className="mt-2 text-xs">
-                  {st.occupantSlot ? (
-                    <div className="flex items-center justify-between font-bold text-slate-800">
-                      <span className="truncate">
-                        P{st.occupantSlot}: {st.occupantName}
-                      </span>
-                      <span className="ml-1 shrink-0 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-white">
-                        #{st.detailNumber}
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="text-[11px] text-slate-400">Chưa có thí sinh</span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="lg:col-span-4">
-            <WaitRoomChat
-              roomCode={snapshot.roomCode}
-              messages={waitChatMessages}
-              error={waitChatError}
-              mySlot={0}
-              finishedCount={proctorFinishedCount}
-              totalParticipants={proctorTotalParticipants}
-              onSend={onSendWaitChat}
-            />
-          </div>
-        </div>
-      </div>
+      <OnlineProctorView
+        snapshot={snapshot}
+        serverUrl={serverUrl}
+        remainingMs={remainingMs}
+        timerLabel={timerLabel}
+        isWarning={isWarning}
+        muted={muted}
+        onToggleMute={() => setMuted((m) => !m)}
+        projectorOpen={projectorOpen}
+        onOpenProjector={() => setProjectorOpen(true)}
+        onCloseProjector={() => setProjectorOpen(false)}
+        utilityBar={utilityBar}
+        waitChatMessages={waitChatMessages}
+        waitChatError={waitChatError}
+        onSendWaitChat={onSendWaitChat}
+      />
     );
   }
 
   // 3. Hàng chờ đầu (chưa đến lượt bước vào Trạm 1)
   if (snapshot.you.queueState === 'entry_queue') {
-    const waitTicks = snapshot.you.ticksUntilEntry;
-    const estWaitSec = Math.max(
-      1,
-      remainingSec + Math.max(0, waitTicks - 1) * snapshot.settings.stationDurationSec,
-    );
-    const isNextUp = waitTicks === 1;
-
     return (
-      <div className="mx-auto max-w-5xl space-y-4 px-3 py-4 sm:px-4">
-        <ConveyorMap
-          conveyor={snapshot.conveyor}
-          viewerSlot={snapshot.you.slot}
-          viewerQueueState="entry_queue"
-          currentTick={snapshot.currentTick}
-          totalTicks={snapshot.totalTicks}
-        />
-
-        <div
-          data-testid="online-entry-queue-panel"
-          className={`paper-sheet-lg mx-auto max-w-xl rounded-[32px] p-6 text-center sm:p-8 ${
-            isNextUp ? 'ring-4 ring-amber-400/70' : ''
-          }`}
-        >
-          <div className="flex justify-center">
-            <ClawdMascot variant={isNextUp ? 'sprint' : 'think'} className="h-24 w-24" />
-          </div>
-          {isNextUp ? (
-            <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-4 py-1 text-xs font-black text-white animate-pulse">
-              <AlertTriangle className="h-3.5 w-3.5" />
-              SẮP TỚI LƯỢT BẠN! CHUẨN BỊ VÀO TRẠM 1
-            </span>
-          ) : (
-            <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-primary-container)] px-3.5 py-1 text-xs font-extrabold text-[var(--md-sys-color-on-primary-container)]">
-              <Hourglass className="h-3.5 w-3.5" />
-              HÀNG CHỜ VÀO TRẠM 1 • BẠN LÀ P{snapshot.you.slot}
-            </span>
-          )}
-          <h2 className="mt-3 text-xl font-extrabold text-[var(--md-sys-color-on-surface)]">
-            {isNextUp
-              ? `Vào Trạm 1 ngay sau ${remainingSec} giây nữa!`
-              : `Chuẩn bị bước vào Trạm 1 sau ${waitTicks} lượt nữa`}
-          </h2>
-          <p className="mt-1.5 text-sm text-[var(--md-sys-color-on-surface-variant)]">
-            Thời gian dự kiến: <strong className="tabular-nums">{formatWaitDuration(estWaitSec)}</strong>{' '}
-            (nhịp hiện tại còn <strong className="tabular-nums">{remainingSec}s</strong>).
-          </p>
-          {snapshot.settings.earlyAdvanceWhenAllSubmitted && (
-            <p className="mt-1 text-xs font-semibold text-amber-800">
-              Lưu ý: Phòng đang bật tự chuyển lượt sớm nên có thể tới lượt bạn nhanh hơn dự kiến!
-            </p>
-          )}
-          <p className="mt-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-            {isNextUp
-              ? 'Chuông vừa reo báo hiệu — hãy sẵn sàng bước vào Trạm 1!'
-              : 'Chuông đã tự tạm im trong lúc chờ xa — sẽ reo báo khi còn 1 nhịp trước lượt bạn.'}
-          </p>
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                unlockAudio()
-                  .then(() => playBell(false))
-                  .catch(() => {});
-                setMuted(false);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] px-3.5 py-1.5 text-xs font-extrabold text-[var(--md-sys-color-on-primary-container)] cursor-pointer"
-            >
-              <Volume2 className="h-3.5 w-3.5" />
-              Thử chuông & Bật âm
-            </button>
-            {utilityBar}
-          </div>
-        </div>
-      </div>
+      <OnlineEntryQueueView
+        snapshot={snapshot}
+        remainingSec={remainingSec}
+        onUnmuteAndTestBell={() => setMuted(false)}
+        utilityBar={utilityBar}
+      />
     );
   }
 
   // 4. Hàng chờ sau Trạm 10 (đã thi xong, chờ người cuối cùng hoàn thành Trạm 10)
   if (snapshot.you.queueState === 'post_wait') {
-    const activePlayers = snapshot.players.filter((p) => p.queueState === 'active');
-    const lastActive = [...activePlayers].sort((a, b) => b.slot - a.slot)[0];
-    const finishedCount = snapshot.players.filter((p) => p.queueState === 'post_wait').length;
-    const totalParticipants = snapshot.players.filter((p) => p.slot > 0).length;
-    const disconnectedCount = snapshot.players.filter((p) => p.slot > 0 && !p.connected).length;
-    const remainTicks = snapshot.you.ticksUntilRoomFinish;
-    const estFinishSec = Math.max(
-      1,
-      remainingSec + Math.max(0, remainTicks - 1) * snapshot.settings.stationDurationSec,
-    );
-
     return (
-      <div className="mx-auto max-w-7xl space-y-4 px-3 py-4 sm:px-4">
-        <ConveyorMap
-          conveyor={snapshot.conveyor}
-          viewerSlot={snapshot.you.slot}
-          viewerQueueState="post_wait"
-          currentTick={snapshot.currentTick}
-          totalTicks={snapshot.totalTicks}
-        />
-
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
-          <div className="lg:col-span-7">
-            <div
-              data-testid="online-post-wait-panel"
-              className="paper-sheet-lg mx-auto max-w-xl rounded-[32px] p-6 text-center sm:p-8 lg:max-w-none"
-            >
-              <div className="flex justify-center">
-                <ClawdMascot variant="thumbsUp" className="h-24 w-24" />
-              </div>
-              <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3.5 py-1 text-xs font-extrabold text-emerald-800">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                ĐÃ HOÀN THÀNH {snapshot.effectiveStationCount}/{snapshot.effectiveStationCount} TRẠM
-              </span>
-              <h2 className="mt-3 text-xl font-extrabold text-[var(--md-sys-color-on-surface)]">
-                Bạn đang ở phòng chờ cuối buổi thi
-              </h2>
-              <p className="mt-1.5 text-sm text-[var(--md-sys-color-on-surface-variant)]">
-                Đáp án và điểm số được giữ kín cho đến khi thí sinh cuối cùng hoàn thành Trạm{' '}
-                {snapshot.effectiveStationCount}
-                {lastActive
-                  ? ` (P${lastActive.slot} đang ở Trạm ${lastActive.currentStation})`
-                  : ''}
-                .
-              </p>
-
-              <div className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-[var(--md-sys-color-surface-container)] px-4 py-2 text-xs font-bold text-[var(--md-sys-color-on-surface)]">
-                <Clock className="h-4 w-4 shrink-0 text-[var(--md-sys-color-primary)]" />
-                <span>
-                  Dự kiến {formatWaitDuration(estFinishSec)} ({remainTicks} lượt nữa) → sau đó 30s
-                  đếm ngược mở điểm
-                </span>
-              </div>
-
-              <div className="mt-3 flex flex-wrap justify-center gap-2 text-xs font-bold">
-                <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800">
-                  Đã về đích: {finishedCount}/{totalParticipants}
-                </span>
-                <span className="rounded-full bg-sky-100 px-3 py-1 text-sky-900">
-                  Đang chạy trạm: {activePlayers.length}
-                </span>
-                {disconnectedCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-3 py-1 text-slate-700">
-                    <WifiOff className="h-3 w-3" />
-                    Mất mạng: {disconnectedCount}
-                  </span>
-                )}
-              </div>
-
-              <p className="mt-2.5 text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-                Chuông {snapshot.settings.stationDurationSec}s đã tự tạm tắt trong lúc bạn nghỉ chờ
-                kết quả.
-              </p>
-
-              <div className="mt-4 flex justify-center">{utilityBar}</div>
-            </div>
-          </div>
-
-          <div className="lg:col-span-5">
-            <WaitRoomChat
-              roomCode={snapshot.roomCode}
-              messages={waitChatMessages}
-              error={waitChatError}
-              mySlot={snapshot.you.slot}
-              finishedCount={finishedCount}
-              totalParticipants={totalParticipants}
-              onSend={onSendWaitChat}
-            />
-          </div>
-        </div>
-      </div>
+      <OnlinePostWaitView
+        snapshot={snapshot}
+        remainingSec={remainingSec}
+        utilityBar={utilityBar}
+        waitChatMessages={waitChatMessages}
+        waitChatError={waitChatError}
+        onSendWaitChat={onSendWaitChat}
+      />
     );
   }
 

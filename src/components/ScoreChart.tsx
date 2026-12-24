@@ -11,7 +11,7 @@ export const ScoreChart: React.FC<ScoreChartProps> = ({ sessions }) => {
 
   if (ordered.length === 0) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
+      <div className="rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] p-6 text-center text-sm text-[var(--md-sys-color-on-surface-variant)]">
         Chưa có dữ liệu điểm để hiển thị biểu đồ.
       </div>
     );
@@ -48,10 +48,14 @@ export const ScoreChart: React.FC<ScoreChartProps> = ({ sessions }) => {
   const polylinePoints = points.map((p) => `${p.x},${p.y}`).join(' ');
 
   return (
-    <div className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-white p-4">
+    <div className="w-full overflow-x-auto rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] p-4">
       <div className="mb-2 flex items-center justify-between">
-        <h3 className="text-sm font-bold text-slate-800">Biểu đồ điểm theo thời gian (%)</h3>
-        <span className="text-xs text-slate-500">{ordered.length} lượt gần nhất</span>
+        <h3 className="text-sm font-bold text-[var(--md-sys-color-on-surface)]">
+          Biểu đồ điểm theo thời gian (%)
+        </h3>
+        <span className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
+          {ordered.length} lượt gần nhất
+        </span>
       </div>
       <svg
         viewBox={`0 0 ${width} ${height}`}
@@ -68,7 +72,7 @@ export const ScoreChart: React.FC<ScoreChartProps> = ({ sessions }) => {
                 y1={y}
                 x2={width - padRight}
                 y2={y}
-                stroke="#e2e8f0"
+                stroke="var(--md-sys-color-outline-variant)"
                 strokeDasharray="4 4"
               />
               <text
@@ -76,7 +80,7 @@ export const ScoreChart: React.FC<ScoreChartProps> = ({ sessions }) => {
                 y={y + 4}
                 textAnchor="end"
                 fontSize="11"
-                fill="#64748b"
+                fill="var(--md-sys-color-on-surface-variant)"
               >
                 {tick}%
               </text>
@@ -87,7 +91,7 @@ export const ScoreChart: React.FC<ScoreChartProps> = ({ sessions }) => {
         {points.length > 1 && (
           <polyline
             fill="none"
-            stroke="#0284c7"
+            stroke="var(--md-sys-color-primary)"
             strokeWidth="3"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -97,14 +101,21 @@ export const ScoreChart: React.FC<ScoreChartProps> = ({ sessions }) => {
 
         {points.map((p, idx) => (
           <g key={p.id}>
-            <circle cx={p.x} cy={p.y} r="5" fill="#0284c7" stroke="#ffffff" strokeWidth="2" />
+            <circle
+              cx={p.x}
+              cy={p.y}
+              r="5"
+              fill="var(--md-sys-color-primary)"
+              stroke="var(--md-sys-color-surface)"
+              strokeWidth="2"
+            />
             <text
               x={p.x}
               y={Math.max(12, p.y - 10)}
               textAnchor="middle"
               fontSize="11"
               fontWeight="600"
-              fill="#0f172a"
+              fill="var(--md-sys-color-on-surface)"
             >
               {p.pct}%
             </text>
@@ -114,7 +125,7 @@ export const ScoreChart: React.FC<ScoreChartProps> = ({ sessions }) => {
                 y={height - 10}
                 textAnchor="middle"
                 fontSize="10"
-                fill="#64748b"
+                fill="var(--md-sys-color-on-surface-variant)"
               >
                 {p.label}
               </text>

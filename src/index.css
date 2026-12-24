@@ -62,6 +62,30 @@
   --md-sys-color-outline-variant: #dccbc2;
 }
 
+/* Material Design 3 — Theme Tối ban đêm (Dark Mode) */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --md-sys-color-primary: #7cc4fa;
+  --md-sys-color-on-primary: #06213d;
+  --md-sys-color-primary-container: #1b3656;
+  --md-sys-color-on-primary-container: #dbeafe;
+  --md-sys-color-secondary: #6ee7b7;
+  --md-sys-color-on-secondary: #042f22;
+  --md-sys-color-secondary-container: #143c35;
+  --md-sys-color-on-secondary-container: #d1fae5;
+  --md-sys-color-error: #fda4af;
+  --md-sys-color-on-error: #4c0519;
+  --md-sys-color-error-container: #5c1925;
+  --md-sys-color-on-error-container: #ffe4e6;
+  --md-sys-color-surface: #141c2c;
+  --md-sys-color-surface-container-low: #1a2438;
+  --md-sys-color-surface-container: #212d45;
+  --md-sys-color-on-surface: #f1f5f9;
+  --md-sys-color-on-surface-variant: #a6b4cb;
+  --md-sys-color-outline: #64748b;
+  --md-sys-color-outline-variant: #31415e;
+}
+
 @layer base {
   html,
   body {
@@ -89,7 +113,7 @@
 
 .app-blueprint-bg {
   background-color: #0b5ed7;
-  background-image: url('./assets/bg-blueprint.jpg');
+  background-image: url('./assets/bg-blueprint.webp');
   background-size: cover;
   background-position: center;
   background-attachment: fixed;
@@ -100,6 +124,17 @@
   background-image: url('./assets/bg-christmas.webp');
   background-size: cover;
   background-position: center;
+  background-attachment: fixed;
+}
+
+.app-dark-bg {
+  background-color: #0b1120;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.07) 1px, transparent 1px),
+    radial-gradient(circle at 20% 0%, rgba(56, 189, 248, 0.14), transparent 55%),
+    radial-gradient(circle at 85% 100%, rgba(99, 102, 241, 0.12), transparent 50%);
+  background-size: 36px 36px, 36px 36px, 100% 100%, 100% 100%;
   background-attachment: fixed;
 }
 
@@ -125,6 +160,14 @@
     0 20px 40px -12px rgba(48, 10, 6, 0.30);
 }
 
+:root[data-theme="dark"] .paper-sheet {
+  border-color: var(--md-sys-color-outline-variant);
+  box-shadow:
+    0 2px 6px rgba(2, 6, 23, 0.45),
+    0 12px 26px rgba(2, 6, 23, 0.55),
+    0 22px 42px -12px rgba(0, 0, 0, 0.65);
+}
+
 .paper-sheet-lg {
   background-color: var(--md-sys-color-surface);
   border: 1px solid #d5d9e2;
@@ -146,6 +189,14 @@
     0 28px 54px -14px rgba(48, 10, 6, 0.36);
 }
 
+:root[data-theme="dark"] .paper-sheet-lg {
+  border-color: var(--md-sys-color-outline-variant);
+  box-shadow:
+    0 4px 10px rgba(2, 6, 23, 0.5),
+    0 16px 34px rgba(2, 6, 23, 0.6),
+    0 28px 56px -14px rgba(0, 0, 0, 0.72);
+}
+
 /* Mobile (< 1024px): gộp Hình và Phần trả lời chung 1 tờ giấy; Desktop (>= 1024px): tách 2 tờ giấy riêng */
 .exam-stage-card {
   background-color: var(--md-sys-color-surface);
@@ -154,6 +205,10 @@
     0 4px 8px rgba(8, 22, 58, 0.16),
     0 14px 30px rgba(8, 22, 58, 0.26),
     0 28px 54px -14px rgba(4, 12, 38, 0.34);
+}
+
+:root[data-theme="dark"] .exam-stage-card {
+  border-color: var(--md-sys-color-outline-variant);
 }
 
 .exam-sub-card {
@@ -177,6 +232,125 @@
       0 14px 30px rgba(8, 22, 58, 0.26),
       0 28px 54px -14px rgba(4, 12, 38, 0.34);
   }
+
+  :root[data-theme="dark"] .exam-sub-card {
+    border-color: var(--md-sys-color-outline-variant);
+    box-shadow:
+      0 4px 10px rgba(2, 6, 23, 0.5),
+      0 16px 34px rgba(2, 6, 23, 0.6),
+      0 28px 56px -14px rgba(0, 0, 0, 0.72);
+  }
+}
+
+/* Đảm bảo tương phản dễ đọc trong Dark Mode cho các khối dùng utility Tailwind sáng màu */
+:root[data-theme="dark"] .bg-white:not(.keep-light-surface) {
+  background-color: #1b2539;
+}
+
+:root[data-theme="dark"] .bg-slate-50:not(.keep-light-surface) {
+  background-color: #182235;
+}
+
+:root[data-theme="dark"] .bg-slate-100:not(.keep-light-surface) {
+  background-color: #222e46;
+}
+
+:root[data-theme="dark"] .border-slate-200,
+:root[data-theme="dark"] .border-slate-300 {
+  border-color: #31415e;
+}
+
+:root[data-theme="dark"] .text-slate-900,
+:root[data-theme="dark"] .text-slate-800 {
+  color: #f1f5f9;
+}
+
+:root[data-theme="dark"] .text-slate-700 {
+  color: #cbd5e1;
+}
+
+:root[data-theme="dark"] .text-slate-600,
+:root[data-theme="dark"] .text-slate-500 {
+  color: #94a3b8;
+}
+
+/* Giữ màu chữ tối sắc nét bên trong các thẻ nền trắng cố định (như mã QR, khung ảnh giải phẫu) */
+:root[data-theme="dark"] .keep-light-surface .text-slate-900 {
+  color: #0f172a;
+}
+
+:root[data-theme="dark"] .keep-light-surface .text-slate-800 {
+  color: #1e293b;
+}
+
+:root[data-theme="dark"] .keep-light-surface .text-slate-700 {
+  color: #334155;
+}
+
+:root[data-theme="dark"] .keep-light-surface .text-slate-600 {
+  color: #475569;
+}
+
+:root[data-theme="dark"] .keep-light-surface .text-slate-500 {
+  color: #64748b;
+}
+
+:root[data-theme="dark"] .bg-sky-50 {
+  background-color: rgba(14, 116, 144, 0.22);
+}
+
+:root[data-theme="dark"] .border-sky-200 {
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+:root[data-theme="dark"] .text-sky-950,
+:root[data-theme="dark"] .text-sky-900,
+:root[data-theme="dark"] .text-sky-800 {
+  color: #bae6fd;
+}
+
+:root[data-theme="dark"] .bg-emerald-50 {
+  background-color: rgba(6, 95, 70, 0.25);
+}
+
+:root[data-theme="dark"] .bg-emerald-100 {
+  background-color: rgba(6, 95, 70, 0.42);
+}
+
+:root[data-theme="dark"] .text-emerald-900,
+:root[data-theme="dark"] .text-emerald-800 {
+  color: #a7f3d0;
+}
+
+:root[data-theme="dark"] .bg-amber-50 {
+  background-color: rgba(146, 64, 14, 0.24);
+}
+
+:root[data-theme="dark"] .bg-amber-100 {
+  background-color: rgba(146, 64, 14, 0.42);
+}
+
+:root[data-theme="dark"] .text-amber-900,
+:root[data-theme="dark"] .text-amber-800 {
+  color: #fde68a;
+}
+
+:root[data-theme="dark"] .bg-rose-50 {
+  background-color: rgba(136, 19, 55, 0.28);
+}
+
+:root[data-theme="dark"] .bg-rose-100 {
+  background-color: rgba(136, 19, 55, 0.48);
+}
+
+:root[data-theme="dark"] .text-rose-800,
+:root[data-theme="dark"] .text-rose-700 {
+  color: #fecdd3;
+}
+
+:root[data-theme="dark"] .hover\:bg-slate-50:hover,
+:root[data-theme="dark"] .hover\:bg-slate-100:hover {
+  background-color: #283652;
 }
 
 /* Animation chuyển trạm khớp hướng tiến độ đường rắn:

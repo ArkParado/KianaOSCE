@@ -536,7 +536,7 @@ const ImageZoomLightbox: React.FC<ImageZoomLightboxProps> = ({
       >
         <div
           ref={imgWrapRef}
-          className="relative inline-block max-h-full max-w-full rounded-2xl bg-white p-1.5 shadow-2xl will-change-transform"
+          className="keep-light-surface relative inline-block max-h-full max-w-full rounded-2xl bg-white p-1.5 shadow-2xl will-change-transform"
           style={{
             transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
             transition: isDragging ? 'none' : 'transform 140ms cubic-bezier(0.2, 0, 0, 1)',
@@ -626,7 +626,7 @@ export const StationImageView: React.FC<StationImageViewProps> = ({
 
   return (
     <>
-      <div className="flex w-full justify-center overflow-hidden rounded-xl bg-slate-950/5 p-1">
+      <div className="keep-light-surface flex w-full justify-center overflow-hidden rounded-xl bg-white p-1 border border-[var(--md-sys-color-outline-variant)]">
         <div
           className={`group relative inline-block max-w-full ${
             enableZoom ? 'cursor-zoom-in' : ''

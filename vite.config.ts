@@ -12,15 +12,15 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.png', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.png', 'apple-touch-icon.png', 'icon-512.png'],
       manifest: {
-        name: 'Ôn Thi Chạy Trạm',
-        short_name: 'Chạy Trạm',
-        description: 'Ứng dụng ôn thi chạy trạm offline',
+        name: 'KianaOSCE',
+        short_name: 'KianaOSCE',
+        description: 'KianaOSCE — Ứng dụng ôn thi chạy trạm Offline & Thi đấu Online',
         start_url: base,
         scope: base,
-        theme_color: '#0f172a',
-        background_color: '#f8fafc',
+        theme_color: '#b91c1c',
+        background_color: '#fffdf9',
         display: 'standalone',
         lang: 'vi',
         icons: [
@@ -33,6 +33,12 @@ export default defineConfig({
             src: 'apple-touch-icon.png',
             sizes: '192x192',
             type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: 'icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
             purpose: 'any maskable',
           },
         ],
@@ -42,6 +48,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,webp,gif,ico,woff2}'],
         globIgnores: [
           'clawd-gifs/**',
+          'assets/vendor-excalidraw*.js',
           'assets/*Diagram-*.js',
           'assets/subset-shared*.js',
           'assets/percentages-*.js',
@@ -91,6 +98,13 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (
+            id.includes('node_modules/@excalidraw') ||
+            id.includes('node_modules/roughjs') ||
+            id.includes('node_modules/perfect-freehand')
+          ) {
+            return 'vendor-excalidraw';
+          }
           if (id.includes('node_modules/dexie')) return 'vendor-dexie';
           if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
           if (id.includes('node_modules/@material/web')) return 'vendor-md3';

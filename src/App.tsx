@@ -2,6 +2,7 @@ import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react
 import type { ActiveExamConfig } from './types';
 import { seedSampleDataIfEmpty } from './db/seed';
 import { Layout, type AppTheme, type NavTab } from './components/Layout';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ClawdMascot } from './components/ClawdMascot';
 import { SnowfallOverlay } from './components/SnowfallOverlay';
 import type { ThemeTransitionState } from './components/ThemeTransitionOverlay';
@@ -51,7 +52,10 @@ const SNOW_STORAGE_KEY = 'kianaosce_snow_v1';
 function readInitialTheme(): AppTheme {
   if (typeof window === 'undefined') return 'christmas';
   const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-  return saved === 'default' ? 'default' : 'christmas';
+  if (saved === 'default' || saved === 'dark' || saved === 'christmas') {
+    return saved;
+  }
+  return 'christmas';
 }
 
 function readInitialSnow(initialTheme: AppTheme): boolean {
@@ -95,7 +99,10 @@ export const App: React.FC = () => {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'christmas' ? '#b91c1c' : '#005ac1');
+      metaTheme.setAttribute(
+        'content',
+        theme === 'christmas' ? '#b91c1c' : theme === 'dark' ? '#0b1120' : '#005ac1',
+      );
     }
   }, [theme]);
 
@@ -103,26 +110,37 @@ export const App: React.FC = () => {
     window.localStorage.setItem(SNOW_STORAGE_KEY, snowEnabled ? '1' : '0');
   }, [snowEnabled]);
 
-  const handleToggleTheme = useCallback(() => {
-    const currentEffective: AppTheme = themeTransition ? themeTransition.to : theme;
-    const next: AppTheme = currentEffective === 'christmas' ? 'default' : 'christmas';
-    const nextId = ++transitionIdRef.current;
+  const handleSelectTheme = useCallback(
+    (next: AppTheme) => {
+      const currentEffective: AppTheme = themeTransition ? themeTransition.to : theme;
+      if (next === currentEffective) return;
+      const nextId = ++transitionIdRef.current;
 
-    // Khi chuyển Noel -> Mặc định: đặt nền gốc về xanh blueprint ngay dưới lớp canvas Noel đang thu lại
-    if (next === 'default') {
-      setBgTheme('default');
-      setSnowEnabled(false);
-    } else {
-      // Khi chuyển Mặc định -> Noel: giữ nền gốc xanh blueprint trong lúc họa tiết bật lên & nền Noel lan ra
-      setBgTheme('default');
-    }
+      // Chuyển trực tiếp giữa Mặc định <-> Tối (không dính Giáng sinh): đổi ngay với CSS transition mượt
+      if (currentEffective !== 'christmas' && next !== 'christmas') {
+        setTheme(next);
+        setBgTheme(next);
+        setThemeTransition(null);
+        return;
+      }
 
-    setThemeTransition({
-      id: nextId,
-      from: currentEffective,
-      to: next,
-    });
-  }, [theme, themeTransition]);
+      // Khi rời Noel -> Mặc định / Tối: đặt nền gốc đích ngay dưới lớp canvas Noel đang thu lại
+      if (next !== 'christmas') {
+        setBgTheme(next);
+        setSnowEnabled(false);
+      } else {
+        // Khi vào Noel từ Mặc định / Tối: giữ nền gốc hiện tại dưới lớp họa tiết Noel đang lan ra
+        setBgTheme(currentEffective);
+      }
+
+      setThemeTransition({
+        id: nextId,
+        from: currentEffective,
+        to: next,
+      });
+    },
+    [theme, themeTransition],
+  );
 
   const handleThemeTransitionMidpoint = useCallback((to: AppTheme) => {
     setTheme(to);
@@ -187,7 +205,11 @@ export const App: React.FC = () => {
     <div
       data-testid="app-loading-screen"
       className={`fixed inset-0 z-50 flex min-h-screen items-center justify-center p-6 ${
-        theme === 'christmas' ? 'app-christmas-bg' : 'app-blueprint-bg'
+        theme === 'christmas'
+          ? 'app-christmas-bg'
+          : theme === 'dark'
+            ? 'app-dark-bg'
+            : 'app-blueprint-bg'
       } transition-opacity duration-250 ${splashFading ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
     >
       <SnowfallOverlay enabled={snowEnabled && !splashFading} />
@@ -198,7 +220,7 @@ export const App: React.FC = () => {
           alt="Clawd đang chạy trạm"
         />
         <h1 className="mt-3 text-xl font-extrabold text-[var(--md-sys-color-on-surface)]">
-          Ôn Thi Chạy Trạm
+          KianaOSCE
         </h1>
         <p className="mt-1 text-sm font-medium text-[var(--md-sys-color-on-surface-variant)]">
           Đang chuẩn bị bộ trạm giải phẫu...
@@ -220,7 +242,7 @@ export const App: React.FC = () => {
     themeTransition,
     onThemeTransitionMidpoint: handleThemeTransitionMidpoint,
     onThemeTransitionComplete: handleThemeTransitionComplete,
-    onToggleTheme: handleToggleTheme,
+    onSelectTheme: handleSelectTheme,
     snowEnabled,
     onToggleSnow: handleToggleSnow,
   };
@@ -284,17 +306,19 @@ export const App: React.FC = () => {
         }}
         {...sharedThemeProps}
       >
-        <Suspense fallback={<LazyTabFallback label="Đang mở chế độ Học hình tự do..." />}>
-          <StudyModePage
-            initialSetId={studyContext.setId}
-            initialStructureFilter={studyContext.structureFilter}
-            onBack={() => setStudyContext(null)}
-            onStartExamFromSet={() => {
-              setStudyContext(null);
-              setActiveTab('exam');
-            }}
-          />
-        </Suspense>
+        <ErrorBoundary scopeLabel="Học hình tự do" onReset={() => setStudyContext(null)}>
+          <Suspense fallback={<LazyTabFallback label="Đang mở chế độ Học hình tự do..." />}>
+            <StudyModePage
+              initialSetId={studyContext.setId}
+              initialStructureFilter={studyContext.structureFilter}
+              onBack={() => setStudyContext(null)}
+              onStartExamFromSet={() => {
+                setStudyContext(null);
+                setActiveTab('exam');
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       </Layout>
     );
   }
@@ -326,14 +350,18 @@ export const App: React.FC = () => {
             />
           )}
           {activeTab === 'manage' && (
-            <Suspense fallback={<LazyTabFallback label="Đang tải Quản lý bộ trạm & Excalidraw..." />}>
-              <ManageSetsPage />
-            </Suspense>
+            <ErrorBoundary scopeLabel="Quản lý bộ trạm">
+              <Suspense fallback={<LazyTabFallback label="Đang tải Quản lý bộ trạm & Excalidraw..." />}>
+                <ManageSetsPage />
+              </Suspense>
+            </ErrorBoundary>
           )}
           {activeTab === 'history' && (
-            <Suspense fallback={<LazyTabFallback label="Đang tải Lịch sử ôn thi..." />}>
-              <HistoryPage />
-            </Suspense>
+            <ErrorBoundary scopeLabel="Lịch sử ôn thi">
+              <Suspense fallback={<LazyTabFallback label="Đang tải Lịch sử ôn thi..." />}>
+                <HistoryPage />
+              </Suspense>
+            </ErrorBoundary>
           )}
         </div>
         {/* Giữ kết nối WebSocket phòng Online sống khi thí sinh ngó qua tab Lịch sử/Bộ trạm lúc đang ở Lobby */}
@@ -342,16 +370,18 @@ export const App: React.FC = () => {
             className={activeTab === 'online' ? tabAnimClass : 'hidden'}
             data-tab-panel={activeTab === 'online' ? 'online' : 'online-background'}
           >
-            <Suspense fallback={<LazyTabFallback label="Đang kết nối khu vực Thi đấu Online..." />}>
-              <OnlineArenaPage
-                initialRoomCode={initialRoomCode}
-                snowEnabled={snowEnabled}
-                onToggleSnow={handleToggleSnow}
-                onActiveFullscreenChange={setOnlineFullscreen}
-                onRoomConnectedChange={setOnlineInRoom}
-                onGoToOfflineExam={() => handleSelectTab('exam')}
-              />
-            </Suspense>
+            <ErrorBoundary scopeLabel="Thi đấu Online">
+              <Suspense fallback={<LazyTabFallback label="Đang kết nối khu vực Thi đấu Online..." />}>
+                <OnlineArenaPage
+                  initialRoomCode={initialRoomCode}
+                  snowEnabled={snowEnabled}
+                  onToggleSnow={handleToggleSnow}
+                  onActiveFullscreenChange={setOnlineFullscreen}
+                  onRoomConnectedChange={setOnlineInRoom}
+                  onGoToOfflineExam={() => handleSelectTab('exam')}
+                />
+              </Suspense>
+            </ErrorBoundary>
           </div>
         )}
       </Layout>

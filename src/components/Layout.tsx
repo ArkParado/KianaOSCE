@@ -1,5 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FolderKanban, History, Palette, Play, Snowflake, TreePine, Trophy } from 'lucide-react';
+import {
+  Check,
+  FolderKanban,
+  History,
+  Moon,
+  Palette,
+  Play,
+  Snowflake,
+  Sun,
+  TreePine,
+  Trophy,
+} from 'lucide-react';
 import { resolvePublicAssetUrl } from '../online/onlineConfig';
 import { SnowfallOverlay } from './SnowfallOverlay';
 import {
@@ -8,7 +19,7 @@ import {
 } from './ThemeTransitionOverlay';
 
 export type NavTab = 'exam' | 'online' | 'manage' | 'history';
-export type AppTheme = 'christmas' | 'default';
+export type AppTheme = 'christmas' | 'default' | 'dark';
 
 const SUBTITLES = [
   // Thực tế & Tự trào mùa thi Y
@@ -72,7 +83,7 @@ interface LayoutProps {
   themeTransition: ThemeTransitionState | null;
   onThemeTransitionMidpoint: (to: AppTheme) => void;
   onThemeTransitionComplete: (to: AppTheme) => void;
-  onToggleTheme: () => void;
+  onSelectTheme: (next: AppTheme) => void;
   snowEnabled: boolean;
   onToggleSnow: () => void;
   hideNav?: boolean;
@@ -89,7 +100,7 @@ export const Layout: React.FC<LayoutProps> = ({
   themeTransition,
   onThemeTransitionMidpoint,
   onThemeTransitionComplete,
-  onToggleTheme,
+  onSelectTheme,
   snowEnabled,
   onToggleSnow,
   hideNav = false,
@@ -97,8 +108,12 @@ export const Layout: React.FC<LayoutProps> = ({
 }) => {
   const activeTabIndex = Math.max(0, TAB_ORDER.indexOf(activeTab));
   const mobileActiveColIndex = activeTabIndex >= 2 ? activeTabIndex + 1 : activeTabIndex;
-  const isChristmas = theme === 'christmas';
-  const isChristmasBg = bgTheme === 'christmas';
+  const bgClass =
+    bgTheme === 'christmas'
+      ? 'app-christmas-bg'
+      : bgTheme === 'dark'
+        ? 'app-dark-bg'
+        : 'app-blueprint-bg';
 
   const initialSubtitleState = useRef<{ text: string; index: number } | null>(null);
   if (initialSubtitleState.current === null) {
@@ -135,66 +150,104 @@ export const Layout: React.FC<LayoutProps> = ({
     };
   }, [openThemeMenu]);
 
-  const renderThemeMenuDropdown = (variant: 'desktop' | 'mobile') => (
-    <div
-      role="menu"
-      aria-label="Tùy chọn giao diện"
-      data-testid={variant === 'desktop' ? 'theme-menu-dropdown' : 'mobile-theme-menu-dropdown'}
-      className="paper-sheet-lg absolute right-0 top-full z-50 mt-2 w-60 rounded-2xl border border-[var(--md-sys-color-outline-variant)] p-2 space-y-1"
-    >
-      <button
-        type="button"
-        role="menuitem"
-        data-testid={variant === 'desktop' ? 'toggle-theme-btn' : 'mobile-toggle-theme-btn'}
-        onClick={() => {
-          onToggleTheme();
-          setOpenThemeMenu(null);
-        }}
-        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-[var(--md-sys-color-on-surface)] transition hover:bg-[var(--md-sys-color-primary-container)]/55 cursor-pointer"
-      >
-        <span className="inline-flex items-center gap-2">
-          {isChristmas ? (
-            <TreePine className="h-4 w-4 shrink-0 text-[var(--md-sys-color-secondary)]" />
-          ) : (
-            <Palette className="h-4 w-4 shrink-0 text-[var(--md-sys-color-primary)]" />
-          )}
-          <span>Giao diện</span>
-        </span>
-        <span className="rounded-full bg-[var(--md-sys-color-primary-container)] px-2 py-0.5 text-[11px] font-extrabold text-[var(--md-sys-color-on-primary-container)]">
-          {isChristmas ? 'Noel' : 'Mặc định'}
-        </span>
-      </button>
+  const renderThemeMenuDropdown = (variant: 'desktop' | 'mobile') => {
+    const themeOptions: Array<{
+      id: AppTheme;
+      label: string;
+      icon: React.ReactNode;
+    }> = [
+      {
+        id: 'christmas',
+        label: 'Giáng sinh (Noel)',
+        icon: <TreePine className="h-4 w-4 shrink-0 text-[var(--md-sys-color-secondary)]" />,
+      },
+      {
+        id: 'default',
+        label: 'Mặc định (Xanh)',
+        icon: <Sun className="h-4 w-4 shrink-0 text-sky-500" />,
+      },
+      {
+        id: 'dark',
+        label: 'Tối ban đêm',
+        icon: <Moon className="h-4 w-4 shrink-0 text-indigo-400" />,
+      },
+    ];
 
-      <button
-        type="button"
-        role="menuitemcheckbox"
-        aria-checked={snowEnabled}
-        data-testid={variant === 'desktop' ? 'toggle-snow-btn' : 'mobile-toggle-snow-btn'}
-        onClick={onToggleSnow}
-        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-[var(--md-sys-color-on-surface)] transition hover:bg-[var(--md-sys-color-primary-container)]/55 cursor-pointer"
+    return (
+      <div
+        role="menu"
+        aria-label="Tùy chọn giao diện"
+        data-testid={variant === 'desktop' ? 'theme-menu-dropdown' : 'mobile-theme-menu-dropdown'}
+        className="paper-sheet-lg absolute right-0 top-full z-50 mt-2 w-60 rounded-2xl border border-[var(--md-sys-color-outline-variant)] p-2 space-y-1"
       >
-        <span className="inline-flex items-center gap-2">
-          <Snowflake
-            className={`h-4 w-4 shrink-0 ${
-              snowEnabled
-                ? 'text-[var(--md-sys-color-secondary)] animate-spin [animation-duration:9s]'
-                : 'opacity-50'
-            }`}
-          />
-          <span>Hiệu ứng tuyết rơi</span>
-        </span>
-        <span
-          className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
-            snowEnabled
-              ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)]'
-              : 'bg-slate-200 text-slate-600'
-          }`}
+        <div className="px-3 pt-1 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
+          Chủ đề giao diện
+        </div>
+        {themeOptions.map((opt) => {
+          const active = theme === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={active}
+              data-testid={
+                variant === 'desktop'
+                  ? `select-theme-${opt.id}-btn`
+                  : `mobile-select-theme-${opt.id}-btn`
+              }
+              onClick={() => {
+                onSelectTheme(opt.id);
+                setOpenThemeMenu(null);
+              }}
+              className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold transition cursor-pointer ${
+                active
+                  ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+                  : 'text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container)]'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2">
+                {opt.icon}
+                <span>{opt.label}</span>
+              </span>
+              {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+            </button>
+          );
+        })}
+
+        <div className="my-1 border-t border-[var(--md-sys-color-outline-variant)]" />
+
+        <button
+          type="button"
+          role="menuitemcheckbox"
+          aria-checked={snowEnabled}
+          data-testid={variant === 'desktop' ? 'toggle-snow-btn' : 'mobile-toggle-snow-btn'}
+          onClick={onToggleSnow}
+          className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-bold text-[var(--md-sys-color-on-surface)] transition hover:bg-[var(--md-sys-color-surface-container)] cursor-pointer"
         >
-          {snowEnabled ? 'Bật' : 'Tắt'}
-        </span>
-      </button>
-    </div>
-  );
+          <span className="inline-flex items-center gap-2">
+            <Snowflake
+              className={`h-4 w-4 shrink-0 ${
+                snowEnabled
+                  ? 'text-[var(--md-sys-color-secondary)] animate-spin [animation-duration:9s]'
+                  : 'opacity-50'
+              }`}
+            />
+            <span>Hiệu ứng tuyết rơi</span>
+          </span>
+          <span
+            className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+              snowEnabled
+                ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)]'
+                : 'bg-[var(--md-sys-color-surface-container)] text-[var(--md-sys-color-on-surface-variant)]'
+            }`}
+          >
+            {snowEnabled ? 'Bật' : 'Tắt'}
+          </span>
+        </button>
+      </div>
+    );
+  };
 
   useEffect(() => {
     let fadeTimer: number | null = null;
@@ -230,7 +283,7 @@ export const Layout: React.FC<LayoutProps> = ({
   return (
     <div
       data-app-theme={theme}
-      className={`min-h-screen ${isChristmasBg ? 'app-christmas-bg' : 'app-blueprint-bg'} text-[var(--md-sys-color-on-surface)] flex flex-col`}
+      className={`min-h-screen ${bgClass} text-[var(--md-sys-color-on-surface)] flex flex-col`}
     >
       <ThemeTransitionOverlay
         transition={themeTransition}
@@ -260,7 +313,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 />
               </a>
               <div className="min-w-0">
-                <h1 className="text-base font-bold leading-tight text-slate-900 sm:text-lg">
+                <h1 className="text-base font-bold leading-tight text-[var(--md-sys-color-on-surface)] sm:text-lg">
                   KianaOSCE
                 </h1>
                 <p
@@ -404,7 +457,7 @@ export const Layout: React.FC<LayoutProps> = ({
         <nav
           aria-label="Điều hướng chính"
           data-testid="mobile-bottom-nav"
-          className="sm:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-200 bg-[var(--md-sys-color-surface)] shadow-[0_-6px_22px_rgba(8,22,58,0.18)] pb-[env(safe-area-inset-bottom)]"
+          className="sm:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] shadow-[0_-6px_22px_rgba(8,22,58,0.18)] pb-[env(safe-area-inset-bottom)]"
         >
           <div className="relative mx-auto grid max-w-md grid-cols-5 items-center px-2 py-2.5">
             {/* Viên thuốc trượt mượt theo tab đang chọn trên mobile (nhảy qua cột giữa chứa Bác sĩ Clawd) */}

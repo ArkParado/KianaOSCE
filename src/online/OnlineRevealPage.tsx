@@ -22,6 +22,7 @@ import type { OnlineRoomSnapshot } from '../shared/onlineProtocol';
 import { resolveOnlineImageUrl } from './onlineConfig';
 import { ClawdSlotAvatar } from './ClawdSlotAvatar';
 import { exportScoreboardToPng } from './exportScoreboardPng';
+import { saveOnlineSessionToHistory } from './saveOnlineHistory';
 import { syncOnlineWrongItemsToOffline } from './syncWrongOffline';
 import { useServerRemainingMs } from './useOnlineRoom';
 import { StationImageView } from '../components/StationImageView';
@@ -56,6 +57,7 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
   const [exportingPng, setExportingPng] = useState<boolean>(false);
   const [syncingWrong, setSyncingWrong] = useState<boolean>(false);
   const [syncedMessage, setSyncedMessage] = useState<string | null>(null);
+  const [historySaved, setHistorySaved] = useState<boolean>(false);
   const reviewSectionRef = useRef<HTMLElement | null>(null);
   const finishedBellPlayedRef = useRef<boolean>(false);
 
@@ -103,6 +105,26 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
       playBell(false);
     }
   }, [snapshot.phase]);
+
+  // Tự động lưu kết quả lượt Thi đấu Online vào tab Lịch sử (idempotent theo vòng thi)
+  useEffect(() => {
+    if (snapshot.phase !== 'results' || snapshot.you.slot <= 0 || personalReview.length === 0) {
+      return;
+    }
+    let active = true;
+    saveOnlineSessionToHistory(snapshot, serverUrl)
+      .then((res) => {
+        if (active && (res.saved || res.alreadyExists)) {
+          setHistorySaved(true);
+        }
+      })
+      .catch(() => {
+        // Không làm gián đoạn bảng điểm nếu trình duyệt chặn IndexedDB
+      });
+    return () => {
+      active = false;
+    };
+  }, [snapshot, serverUrl, personalReview.length]);
 
   // Bảo vệ khỏi lỡ tay bấm Back / F5 trong lúc đếm ngược 30s mở bảng điểm
   useEffect(() => {
@@ -248,9 +270,20 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
               className="h-20 w-20 shrink-0"
             />
             <div>
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-secondary-container)] px-3 py-0.5 text-xs font-extrabold text-[var(--md-sys-color-on-secondary-container)]">
-                <Trophy className="h-3.5 w-3.5" />
-                KẾT QUẢ PHÒNG THI {snapshot.roomCode}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-secondary-container)] px-3 py-0.5 text-xs font-extrabold text-[var(--md-sys-color-on-secondary-container)]">
+                  <Trophy className="h-3.5 w-3.5" />
+                  KẾT QUẢ PHÒNG THI {snapshot.roomCode}
+                </span>
+                {historySaved && (
+                  <span
+                    data-testid="online-history-saved-badge"
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800"
+                  >
+                    <CheckCircle2 className="h-3 w-3" />
+                    Đã lưu vào Lịch sử
+                  </span>
+                )}
               </div>
               <h2 className="mt-1 text-xl font-black text-[var(--md-sys-color-on-surface)] sm:text-2xl">
                 Bảng Điểm Công Bố ({results.length} thí sinh)

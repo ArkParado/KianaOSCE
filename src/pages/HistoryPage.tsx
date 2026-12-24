@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Eye, Trash2, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, Trash2, Trophy, XCircle } from 'lucide-react';
 import type { ExamSession } from '../types';
 import { deleteExamSession, listExamSessions } from '../db/repository';
 import { ScoreChart } from '../components/ScoreChart';
@@ -42,16 +42,26 @@ export const HistoryPage: React.FC = () => {
         <button
           type="button"
           onClick={() => setSelectedSession(null)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          className="paper-sheet inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold text-[var(--md-sys-color-on-surface)] transition hover:opacity-90 cursor-pointer"
         >
           <ArrowLeft className="h-4 w-4" />
           Quay lại lịch sử
         </button>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="paper-sheet-lg rounded-[28px] p-5 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">{selectedSession.setName}</h2>
-            <p className="text-xs text-slate-500 mt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-extrabold text-[var(--md-sys-color-on-surface)]">
+                {selectedSession.setName}
+              </h2>
+              {selectedSession.isOnlineSession && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-primary-container)] px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--md-sys-color-on-primary-container)]">
+                  <Trophy className="h-3 w-3" />
+                  Thi đấu Online
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-[var(--md-sys-color-on-surface-variant)] mt-1">
               {new Date(selectedSession.completedAt).toLocaleString('vi-VN')} • Chế độ{' '}
               {selectedSession.mode === 'paper'
                 ? 'Viết giấy'
@@ -60,11 +70,11 @@ export const HistoryPage: React.FC = () => {
                   : 'Trắc nghiệm'}
             </p>
           </div>
-          <div className="rounded-xl bg-slate-900 px-4 py-2 text-center text-white">
-            <div className="text-xl font-black">
+          <div className="rounded-2xl bg-[var(--md-sys-color-primary)] px-4 py-2 text-center text-[var(--md-sys-color-on-primary)]">
+            <div className="text-xl font-black tabular-nums">
               {selectedSession.correctCount}/{selectedSession.totalQuestions}
             </div>
-            <div className="text-xs text-sky-400 font-semibold">{pct}%</div>
+            <div className="text-xs font-bold opacity-90">{pct}%</div>
           </div>
         </div>
 
@@ -72,9 +82,9 @@ export const HistoryPage: React.FC = () => {
           {selectedSession.stationResults.map((sr, idx) => (
             <div
               key={`${sr.stationId}-${idx}`}
-              className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4"
+              className="paper-sheet rounded-[24px] p-4 sm:p-5 space-y-4"
             >
-              <h3 className="text-base font-bold text-slate-900">
+              <h3 className="text-base font-extrabold text-[var(--md-sys-color-on-surface)]">
                 Trạm {idx + 1}: {sr.stationTitle}
               </h3>
 
@@ -82,20 +92,22 @@ export const HistoryPage: React.FC = () => {
                 <div className="lg:col-span-5">
                   <StationImageView
                     imageId={sr.imageId}
+                    directSrc={sr.imageUrl}
                     annotations={sr.annotations}
                     revealMasks={true}
                     maxHeightClass="max-h-[40vh]"
                     alt={sr.stationTitle}
+                    enableZoom
                   />
                 </div>
                 <div className="lg:col-span-7 space-y-3">
                   {sr.questionResults.map((qr, qIdx) => (
                     <div
                       key={`${qr.questionId}-${qIdx}`}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1.5"
+                      className="rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] p-3.5 space-y-1.5"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-sm font-semibold text-slate-900">
+                        <p className="text-sm font-bold text-[var(--md-sys-color-on-surface)]">
                           Câu {qIdx + 1}: {qr.prompt || '(Không có nội dung câu hỏi)'}
                         </p>
                         {qr.isCorrect ? (
@@ -117,12 +129,12 @@ export const HistoryPage: React.FC = () => {
                           : ''}
                       </p>
                       {selectedSession.mode === 'mcq' && (
-                        <p className="text-xs text-slate-600">
+                        <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
                           <strong>Đã chọn:</strong> {qr.selectedAnswer ?? '(Bỏ trống)'}
                         </p>
                       )}
                       {selectedSession.mode === 'typing' && (
-                        <p className="text-xs text-slate-600">
+                        <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
                           <strong>Đã gõ:</strong> {qr.typedAnswer?.trim() || '(Bỏ trống)'}
                         </p>
                       )}
@@ -143,16 +155,16 @@ export const HistoryPage: React.FC = () => {
   }
 
   return (
-    <div className="paper-sheet rounded-[28px] p-5 sm:p-6 space-y-6">
+    <div className="paper-sheet-lg rounded-[28px] p-5 sm:p-6 space-y-6">
       <ScoreChart sessions={sessions} />
 
       <div className="space-y-3">
-        <h2 className="text-base font-bold text-slate-900">
+        <h2 className="text-base font-extrabold text-[var(--md-sys-color-on-surface)]">
           Danh sách lượt thi ({sessions.length})
         </h2>
 
         {sessions.length === 0 ? (
-          <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500 space-y-3">
+          <div className="rounded-2xl border-2 border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] p-10 text-center text-sm text-[var(--md-sys-color-on-surface-variant)] space-y-3">
             <ClawdMascot variant="read" className="h-20 w-20 mx-auto" />
             <p>
               Chưa có lượt thi nào được lưu. Kết quả sẽ xuất hiện ở đây sau khi bạn hoàn thành và chấm xong lượt chạy trạm.
@@ -168,27 +180,33 @@ export const HistoryPage: React.FC = () => {
               return (
                 <div
                   key={s.id}
-                  className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                      <h3 className="text-sm sm:text-base font-bold text-[var(--md-sys-color-on-surface)]">
                         {s.setName}
                       </h3>
-                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                      <span className="rounded-full bg-[var(--md-sys-color-surface-container)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--md-sys-color-on-surface-variant)]">
                         {s.mode === 'paper'
                           ? 'Viết giấy'
                           : s.mode === 'typing'
                             ? 'Gõ tay'
                             : 'Trắc nghiệm'}
                       </span>
+                      {s.isOnlineSession && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-primary-container)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--md-sys-color-on-primary-container)]">
+                          <Trophy className="h-3 w-3" />
+                          Online
+                        </span>
+                      )}
                       {s.isReviewSession && (
                         <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
                           Ôn trạm sai
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
                       {new Date(s.completedAt).toLocaleString('vi-VN')} • {s.stationOrder.length}{' '}
                       trạm
                     </p>
@@ -196,17 +214,19 @@ export const HistoryPage: React.FC = () => {
 
                   <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
                     <div className="text-right">
-                      <div className="text-base font-black text-slate-900 tabular-nums">
+                      <div className="text-base font-black text-[var(--md-sys-color-on-surface)] tabular-nums">
                         {s.correctCount}/{s.totalQuestions}
                       </div>
-                      <div className="text-xs font-semibold text-sky-700">{pct}%</div>
+                      <div className="text-xs font-bold text-[var(--md-sys-color-primary)]">
+                        {pct}%
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => setSelectedSession(s)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-3 py-2 text-xs font-bold text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container)] cursor-pointer"
                       >
                         <Eye className="h-3.5 w-3.5" />
                         Chi tiết
@@ -214,7 +234,7 @@ export const HistoryPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(s)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-xl border border-[var(--md-sys-color-error)]/30 bg-[var(--md-sys-color-error-container)]/40 px-2.5 py-2 text-xs font-bold text-[var(--md-sys-color-error)] hover:bg-[var(--md-sys-color-error-container)] cursor-pointer"
                         aria-label="Xóa lượt thi"
                       >
                         <Trash2 className="h-3.5 w-3.5" />

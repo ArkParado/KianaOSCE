@@ -1,4 +1,13 @@
+import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
+import { ChayTramDatabase } from '../db/database';
+import { saveOnlineSessionToHistory } from '../online/saveOnlineHistory';
+import {
+  SlidingWindowRateLimiter,
+  buildCorsHeaders,
+  isOriginAllowed,
+} from '../../worker/src/security';
+import { validateAndDecodeCustomDeck } from '../../worker/src/customDeckStorage';
 import {
   ROOM_TTL_MS,
   advanceRoomPhase,
@@ -695,5 +704,114 @@ describe('Nâng cấp lọc cấu trúc, Câu tử thần, Bộ đề tự tạo
     room.lastActivityMs = 5_000_000;
     expect(isRoomExpired(room, 1_000_000 + ROOM_TTL_MS)).toBe(false);
     expect(isRoomExpired(room, 5_000_000 + ROOM_TTL_MS)).toBe(true);
+  });
+
+  it('kiểm soát CORS allowlist và rate limit theo IP trong Worker security', () => {
+    expect(isOriginAllowed('https://arkparado.github.io')).toBe(true);
+    expect(isOriginAllowed('http://localhost:4173')).toBe(true);
+    expect(isOriginAllowed('http://127.0.0.1:5173')).toBe(true);
+    expect(isOriginAllowed('https://evil.example.com')).toBe(false);
+    expect(isOriginAllowed('https://custom.edu.vn', 'https://custom.edu.vn')).toBe(true);
+    expect(isOriginAllowed(null)).toBe(true);
+
+    const corsOk = buildCorsHeaders('https://arkparado.github.io');
+    expect(corsOk['Access-Control-Allow-Origin']).toBe('https://arkparado.github.io');
+    expect(corsOk.Vary).toBe('Origin');
+
+    const corsBlocked = buildCorsHeaders('https://evil.example.com');
+    expect(corsBlocked['Access-Control-Allow-Origin']).toBeUndefined();
+
+    const rl = new SlidingWindowRateLimiter(50);
+    expect(rl.check('create:1.2.3.4', 2, 10_000, 1_000).allowed).toBe(true);
+    expect(rl.check('create:1.2.3.4', 2, 10_000, 2_000).allowed).toBe(true);
+    const blocked = rl.check('create:1.2.3.4', 2, 10_000, 3_000);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.retryAfterSec).toBe(8);
+    // Hết cửa sổ 10s được phép lại
+    expect(rl.check('create:1.2.3.4', 2, 10_000, 11_500).allowed).toBe(true);
+  });
+
+  it('validateAndDecodeCustomDeck kiểm tra ảnh hợp lệ và chặn payload lỗi', () => {
+    const tinyPngB64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const valid = validateAndDecodeCustomDeck('QR1234', {
+      playerToken: 'tok',
+      title: 'Bộ đề tự tạo',
+      stations: [
+        {
+          id: 'st-1',
+          title: 'Trạm gan',
+          imageDataUrl: `data:image/png;base64,${tinyPngB64}`,
+          items: [{ num: 1, answer: 'Tĩnh mạch cửa' }],
+        },
+      ],
+    });
+    expect(valid.ok).toBe(true);
+    if (valid.ok) {
+      expect(valid.specs[0].imagePath).toBe('/api/rooms/QR1234/custom-images/cs1');
+      expect(valid.preparedImages[0].bytes.length).toBeGreaterThan(10);
+    }
+
+    const badImg = validateAndDecodeCustomDeck('QR1234', {
+      playerToken: 'tok',
+      title: 'Lỗi ảnh',
+      stations: [
+        {
+          id: 'st-err',
+          title: 'Trạm lỗi',
+          imageDataUrl: 'https://evil.example.com/a.png',
+          items: [{ num: 1, answer: 'Cơ nhị đầu' }],
+        },
+      ],
+    });
+    expect(badImg.ok).toBe(false);
+    if (!badImg.ok) {
+      expect(badImg.status).toBe(400);
+    }
+  });
+
+  it('tự động lưu lịch sử Thi đấu Online vào Dexie và chống trùng lặp khi gọi lại', async () => {
+    const room = createRoomWithPlayers(1, true);
+    room.settings = sanitizeRoomSettings(room.settings, {
+      deckId: 'set1',
+      mode: 'typing',
+      stationCount: 2,
+      stationDurationSec: 45,
+    });
+    const started = startOnlineExam(room, 1_000_000, makeSeededRng(7));
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+
+    let st = advanceRoomPhase(started.state, 1_004_000); // Tick 1
+    const a1 = st.assignments['player-1'][0].correctAnswer;
+    st = recordPlayerAnswer(st, 'player-1', 1, a1, true).state;
+    st = advanceRoomPhase(st, 1_050_000); // Tick 2
+    st = recordPlayerAnswer(st, 'player-1', 2, 'Đáp án sai', true).state;
+    st = advanceRoomPhase(st, 1_100_000); // reveal_countdown
+    st = skipRevealCountdown(st, 1_101_000); // results
+
+    const snap = buildSnapshotForViewer(st, 'player-1', 1_102_000);
+    const testDb = new ChayTramDatabase(`test-online-hist-${Date.now()}`);
+    try {
+      const first = await saveOnlineSessionToHistory(snap, 'http://127.0.0.1:8787', testDb);
+      expect(first.saved).toBe(true);
+      expect(first.alreadyExists).toBe(false);
+
+      // Gọi lại lần 2 cho cùng vòng thi -> không tạo bản ghi trùng
+      const second = await saveOnlineSessionToHistory(snap, 'http://127.0.0.1:8787', testDb);
+      expect(second.saved).toBe(false);
+      expect(second.alreadyExists).toBe(true);
+      expect(second.sessionId).toBe(first.sessionId);
+
+      const savedSessions = await testDb.examSessions.toArray();
+      expect(savedSessions).toHaveLength(1);
+      expect(savedSessions[0].isOnlineSession).toBe(true);
+      expect(savedSessions[0].roomCode).toBe(snap.roomCode);
+      expect(savedSessions[0].correctCount).toBe(1);
+      expect(savedSessions[0].totalQuestions).toBe(2);
+      expect(savedSessions[0].stationResults[0].imageUrl).toContain('default-stations/');
+    } finally {
+      await testDb.delete();
+    }
   });
 });
