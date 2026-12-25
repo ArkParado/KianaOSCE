@@ -5,6 +5,7 @@ import {
   isStationReady,
   type ActiveExamConfig,
   type ExamMode,
+  type ExamSession,
   type Station,
   type StationSet,
 } from '../types';
@@ -13,7 +14,9 @@ import {
   STRUCTURE_FILTER_OPTIONS,
   type StructureFilterTag,
 } from '../shared/grading';
-import { listAllStations, listStationSets } from '../db/repository';
+import { listAllStations, listExamSessions, listStationSets } from '../db/repository';
+import { computeStudyProfile } from '../utils/achievements';
+import { StudyStreakBanner } from '../components/StudyBadgesPanel';
 import { shuffleArray } from '../utils/shuffle';
 import {
   countReadyQuestions,
@@ -30,16 +33,19 @@ import { ClawdMascot } from '../components/ClawdMascot';
 interface ExamSetupPageProps {
   onStartExam: (config: ActiveExamConfig) => void;
   onGoToManage: () => void;
+  onGoToHistory?: () => void;
   onOpenStudyMode: (setId: string, structureFilter: StructureFilterTag) => void;
 }
 
 export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
   onStartExam,
   onGoToManage,
+  onGoToHistory,
   onOpenStudyMode,
 }) => {
   const [sets, setSets] = useState<StationSet[]>([]);
   const [allStations, setAllStations] = useState<Station[]>([]);
+  const [sessions, setSessions] = useState<ExamSession[]>([]);
   const [selectedSetId, setSelectedSetId] = useState<string>('');
   const [structureFilter, setStructureFilter] = useState<StructureFilterTag>('all');
   const [stationCount, setStationCount] = useState<number>(10);
@@ -55,9 +61,14 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
   const lastSingleSetIdRef = useRef<string>('');
 
   const load = useCallback(async () => {
-    const [sList, stList] = await Promise.all([listStationSets(), listAllStations()]);
+    const [sList, stList, sesList] = await Promise.all([
+      listStationSets(),
+      listAllStations(),
+      listExamSessions(),
+    ]);
     setSets(sList);
     setAllStations(stList);
+    setSessions(sesList);
     if (sList.length > 0) {
       setSelectedSetId((prev) => {
         if (prev === FULL_MIX_SET_ID) return prev;
@@ -294,6 +305,8 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
     }
   };
 
+  const studyProfile = useMemo(() => computeStudyProfile(sessions), [sessions]);
+
   if (sets.length === 0) {
     return (
       <div className="paper-sheet rounded-[28px] p-8 text-center space-y-4">
@@ -310,7 +323,9 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-5">
+      <StudyStreakBanner profile={studyProfile} onOpenHistory={onGoToHistory} />
+
       <div className="paper-sheet-lg rounded-[28px] p-5 sm:p-7 space-y-6">
         <div className="flex items-center justify-between gap-3">
           <div>

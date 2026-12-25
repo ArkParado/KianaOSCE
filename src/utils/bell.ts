@@ -80,3 +80,62 @@ export function playBell(muted: boolean): void {
     }
   }
 }
+
+const URGENT_TICK_STORAGE_KEY = 'kianaosce_urgent_tick_v1';
+
+export function readUrgentTickEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  const saved = window.localStorage.getItem(URGENT_TICK_STORAGE_KEY);
+  return saved !== '0';
+}
+
+export function saveUrgentTickEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(URGENT_TICK_STORAGE_KEY, enabled ? '1' : '0');
+}
+
+/**
+ * Phát tiếng tích-tắc nhẹ ở 10 giây cuối bằng Web Audio API (0 KB tài nguyên ngoài).
+ * - Giây 10..4: luân phiên nhịp "tích" (chẵn) / "tắc" (lẻ) êm tai.
+ * - Giây 3..1: cao độ nhỉnh lên kèm nhịp kép nhẹ tạo áp lực phòng thi thật.
+ */
+export function playUrgentTick(
+  remainingSec: number,
+  muted: boolean,
+  enabled: boolean = true,
+): void {
+  if (muted || !enabled) return;
+  if (!Number.isFinite(remainingSec) || remainingSec < 1 || remainingSec > 10) return;
+
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (ctx.state === 'suspended') {
+    ctx.resume().catch(() => {});
+  }
+
+  const now = ctx.currentTime;
+  const isFinalThree = remainingSec <= 3;
+  const pulses = isFinalThree ? [0, 0.14] : [0];
+  const baseFreq = isFinalThree ? 1280 : remainingSec % 2 === 0 ? 1040 : 860;
+  const peakGain = isFinalThree ? 0.14 : 0.1;
+
+  for (let i = 0; i < pulses.length; i++) {
+    const start = now + pulses[i];
+    const osc = ctx.createOscillator();
+    const gainNode = ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(i === 0 ? baseFreq : baseFreq * 1.12, start);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.65, start + 0.045);
+
+    gainNode.gain.setValueAtTime(0.0001, start);
+    gainNode.gain.exponentialRampToValueAtTime(i === 0 ? peakGain : peakGain * 0.65, start + 0.004);
+    gainNode.gain.exponentialRampToValueAtTime(0.0001, start + 0.055);
+
+    osc.connect(gainNode);
+    gainNode.connect(ctx.destination);
+
+    osc.start(start);
+    osc.stop(start + 0.065);
+  }
+}

@@ -344,6 +344,7 @@ export const App: React.FC = () => {
             <ExamSetupPage
               onStartExam={(cfg) => setActiveExam(cfg)}
               onGoToManage={() => handleSelectTab('manage')}
+              onGoToHistory={() => handleSelectTab('history')}
               onOpenStudyMode={(setId, structureFilter) =>
                 setStudyContext({ setId, structureFilter })
               }

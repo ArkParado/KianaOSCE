@@ -6,7 +6,9 @@ import {
   type ExamSession,
   type StationSessionResult,
 } from '../types';
-import { saveCompletedExamSession } from '../db/repository';
+import { listExamSessions, saveCompletedExamSession } from '../db/repository';
+import { findNewlyUnlockedBadges, type ClawdBadgeStatus } from '../utils/achievements';
+import { NewlyUnlockedBadgesBanner } from '../components/StudyBadgesPanel';
 import { isTypedAnswerCorrect } from '../utils/typing';
 import { StationImageView } from '../components/StationImageView';
 import { MdButton } from '../components/md3';
@@ -59,6 +61,7 @@ export const ExamGradingPage: React.FC<ExamGradingPageProps> = ({
   });
 
   const [savedSession, setSavedSession] = useState<ExamSession | null>(null);
+  const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<ClawdBadgeStatus[]>([]);
   const [saving, setSaving] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const autoSavedRef = useRef(false);
@@ -136,9 +139,13 @@ export const ExamGradingPage: React.FC<ExamGradingPageProps> = ({
     if (isAborted || config.mode !== 'mcq' || autoSavedRef.current) return;
     autoSavedRef.current = true;
     const session = buildSessionObject(grades);
-    saveCompletedExamSession(session).then(() => {
-      setSavedSession(session);
-    });
+    listExamSessions()
+      .catch(() => [] as ExamSession[])
+      .then(async (prevSessions) => {
+        await saveCompletedExamSession(session);
+        setNewlyUnlockedBadges(findNewlyUnlockedBadges(prevSessions, [...prevSessions, session]));
+        setSavedSession(session);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config.mode, isAborted]);
 
@@ -146,8 +153,10 @@ export const ExamGradingPage: React.FC<ExamGradingPageProps> = ({
     if (!allGraded || savedSession) return;
     setSaving(true);
     try {
+      const prevSessions = await listExamSessions().catch(() => [] as ExamSession[]);
       const session = buildSessionObject(grades);
       await saveCompletedExamSession(session);
+      setNewlyUnlockedBadges(findNewlyUnlockedBadges(prevSessions, [...prevSessions, session]));
       setSavedSession(session);
     } finally {
       setSaving(false);
@@ -247,6 +256,10 @@ export const ExamGradingPage: React.FC<ExamGradingPageProps> = ({
               {saving ? 'Đang lưu...' : 'Hoàn tất & Lưu kết quả'}
             </MdButton>
           </div>
+        )}
+
+        {!isAborted && savedSession && (
+          <NewlyUnlockedBadgesBanner badges={newlyUnlockedBadges} />
         )}
 
         {!isAborted && savedSession && (

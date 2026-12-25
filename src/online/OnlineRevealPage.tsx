@@ -25,6 +25,9 @@ import { exportScoreboardToPng } from './exportScoreboardPng';
 import { saveOnlineSessionToHistory } from './saveOnlineHistory';
 import { syncOnlineWrongItemsToOffline } from './syncWrongOffline';
 import { useServerRemainingMs } from './useOnlineRoom';
+import { listExamSessions } from '../db/repository';
+import { findNewlyUnlockedBadges, type ClawdBadgeStatus } from '../utils/achievements';
+import { NewlyUnlockedBadgesBanner } from '../components/StudyBadgesPanel';
 import { StationImageView } from '../components/StationImageView';
 import { ClawdMascot } from '../components/ClawdMascot';
 import { MdButton } from '../components/md3';
@@ -58,6 +61,7 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
   const [syncingWrong, setSyncingWrong] = useState<boolean>(false);
   const [syncedMessage, setSyncedMessage] = useState<string | null>(null);
   const [historySaved, setHistorySaved] = useState<boolean>(false);
+  const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<ClawdBadgeStatus[]>([]);
   const reviewSectionRef = useRef<HTMLElement | null>(null);
   const finishedBellPlayedRef = useRef<boolean>(false);
 
@@ -112,9 +116,18 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
       return;
     }
     let active = true;
-    saveOnlineSessionToHistory(snapshot, serverUrl)
-      .then((res) => {
-        if (active && (res.saved || res.alreadyExists)) {
+    listExamSessions()
+      .catch(() => [])
+      .then(async (prevSessions) => {
+        const res = await saveOnlineSessionToHistory(snapshot, serverUrl);
+        if (!active) return;
+        if (res.saved) {
+          const nextSessions = await listExamSessions().catch(() => prevSessions);
+          if (active) {
+            setNewlyUnlockedBadges(findNewlyUnlockedBadges(prevSessions, nextSessions));
+            setHistorySaved(true);
+          }
+        } else if (res.alreadyExists) {
           setHistorySaved(true);
         }
       })
@@ -261,6 +274,8 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 px-3 py-5 sm:px-4">
+      <NewlyUnlockedBadgesBanner badges={newlyUnlockedBadges} />
+
       {/* Header tổng kết */}
       <section className="paper-sheet-lg rounded-[28px] p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

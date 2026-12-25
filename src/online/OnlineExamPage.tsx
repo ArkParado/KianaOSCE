@@ -5,6 +5,7 @@ import {
   OctagonX,
   Send,
   Snowflake,
+  Timer,
   Volume2,
   VolumeX,
   X,
@@ -22,7 +23,13 @@ import {
 import { StationImageView } from '../components/StationImageView';
 import { ClawdMascot } from '../components/ClawdMascot';
 import { MdButton, MdProgress } from '../components/md3';
-import { playBell, unlockAudio } from '../utils/bell';
+import {
+  playBell,
+  playUrgentTick,
+  readUrgentTickEnabled,
+  saveUrgentTickEnabled,
+  unlockAudio,
+} from '../utils/bell';
 
 interface OnlineExamPageProps {
   snapshot: OnlineRoomSnapshot;
@@ -53,6 +60,9 @@ export const OnlineExamPage: React.FC<OnlineExamPageProps> = ({
 }) => {
   const remainingMs = useServerRemainingMs(snapshot.phaseEndsAtMs, clockOffsetMs);
   const [muted, setMuted] = useState(false);
+  const [urgentTickEnabled, setUrgentTickEnabled] = useState<boolean>(() =>
+    readUrgentTickEnabled(),
+  );
   const [typedDraft, setTypedDraft] = useState('');
   const [confirmEarlyLock, setConfirmEarlyLock] = useState(false);
   const [confirmAbort, setConfirmAbort] = useState(false);
@@ -60,6 +70,9 @@ export const OnlineExamPage: React.FC<OnlineExamPageProps> = ({
 
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const urgentTickRef = useRef(urgentTickEnabled);
+  urgentTickRef.current = urgentTickEnabled;
+  const lastUrgentTickKeyRef = useRef<string>('');
   const lastTickRef = useRef<number>(snapshot.currentTick);
   const lastQueueStateRef = useRef(snapshot.you.queueState);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -238,6 +251,24 @@ export const OnlineExamPage: React.FC<OnlineExamPageProps> = ({
   }, []);
 
   const remainingSec = Math.ceil(remainingMs / 1000);
+
+  // Tiếng tích-tắc áp lực 10 giây cuối: CHỈ phát khi thí sinh đang trực tiếp làm bài tại trạm (active)
+  useEffect(() => {
+    if (
+      snapshot.phase !== 'running' ||
+      snapshot.you.queueState !== 'active' ||
+      remainingMs <= 0 ||
+      remainingSec < 1 ||
+      remainingSec > 10
+    ) {
+      return;
+    }
+    const tickKey = `${snapshot.currentTick}:${remainingSec}`;
+    if (tickKey !== lastUrgentTickKeyRef.current) {
+      lastUrgentTickKeyRef.current = tickKey;
+      playUrgentTick(remainingSec, mutedRef.current, urgentTickRef.current);
+    }
+  }, [snapshot.phase, snapshot.you.queueState, snapshot.currentTick, remainingMs, remainingSec]);
   const timerLabel =
     snapshot.phase === 'running' && remainingMs > 0 && remainingMs <= 2000
       ? `${(remainingMs / 1000).toFixed(1)}s`
@@ -288,6 +319,27 @@ export const OnlineExamPage: React.FC<OnlineExamPageProps> = ({
       >
         {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
         <span>{muted ? 'Chuông tắt' : 'Chuông bật'}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          unlockAudio().catch(() => {});
+          setUrgentTickEnabled((prev) => {
+            const nextVal = !prev;
+            saveUrgentTickEnabled(nextVal);
+            return nextVal;
+          });
+        }}
+        data-testid="online-urgent-tick-toggle"
+        title={urgentTickEnabled ? 'Tắt tích-tắc 10 giây cuối' : 'Bật tích-tắc 10 giây cuối'}
+        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
+          urgentTickEnabled && !muted
+            ? 'border-amber-300 bg-amber-50 text-amber-900'
+            : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface)]'
+        }`}
+      >
+        <Timer className="h-3.5 w-3.5" />
+        <span>{urgentTickEnabled ? 'Tích-tắc 10s' : 'Tắt tích-tắc'}</span>
       </button>
       <button
         type="button"

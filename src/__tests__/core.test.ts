@@ -17,6 +17,9 @@ import {
 import { classifyStructureCategory, prepareMcqStations } from '../utils/mcq';
 import { isTypedAnswerCorrect, pickOneRandomQuestionPerStation } from '../utils/typing';
 import { getSnakeTransitionDirection } from '../utils/snakePath';
+import { playUrgentTick } from '../utils/bell';
+import { computeStudyProfile, findNewlyUnlockedBadges } from '../utils/achievements';
+import { isValidClawdGifId } from '../shared/clawdGifCatalog';
 import { computeNextReviewState } from '../utils/reviewStatus';
 import { parseExcalidrawJson } from '../utils/excalidrawImport';
 import { ChayTramDatabase } from '../db/database';
@@ -480,5 +483,139 @@ describe('Bộ đề 3 (FA Quiz Đề 2) & Chế độ trộn full', () => {
     expect(classifyStructureCategory('Tuyến dưới hàm')).toBe('gland');
 
     await testDb.delete();
+  });
+});
+
+describe('Chuỗi ngày ôn thi, Huy hiệu Clawd & Tích-tắc 10s cuối', () => {
+  const makeSession = (
+    id: string,
+    completedAt: number,
+    opts?: {
+      mode?: 'paper' | 'typing' | 'mcq';
+      correctCount?: number;
+      totalQuestions?: number;
+      stationCount?: number;
+      isOnlineSession?: boolean;
+      answers?: string[];
+    },
+  ): ExamSession => {
+    const totalQuestions = opts?.totalQuestions ?? 10;
+    const correctCount = opts?.correctCount ?? 8;
+    const stationCount = opts?.stationCount ?? 10;
+    const answers = opts?.answers ?? [];
+    return {
+      id,
+      setId: 'set-1',
+      setName: 'Bộ giải phẫu test',
+      mode: opts?.mode ?? 'mcq',
+      isReviewSession: false,
+      isOnlineSession: opts?.isOnlineSession ?? false,
+      startedAt: completedAt - 60_000,
+      completedAt,
+      stationOrder: Array.from({ length: stationCount }, (_, i) => `st-${i + 1}`),
+      stationResults: [
+        {
+          stationId: 'st-1',
+          stationTitle: 'Trạm 1',
+          imageId: null,
+          annotations: [],
+          explanation: '',
+          questionResults: answers.map((ans, idx) => ({
+            questionId: `q-${idx}`,
+            prompt: `Chi tiết (${idx + 1})`,
+            correctAnswer: ans,
+            acceptedAnswers: [],
+            isCorrect: true,
+          })),
+        },
+      ],
+      correctCount,
+      totalQuestions,
+      score: totalQuestions > 0 ? correctCount / totalQuestions : 0,
+    };
+  };
+
+  it('tính chính xác currentStreak, longestStreak, lịch 7 ngày và mở khóa đúng huy hiệu Clawd', () => {
+    const day0 = new Date(2026, 11, 25, 14, 0, 0).getTime(); // 25/12/2026 14:00
+    const dayMinus1 = new Date(2026, 11, 24, 23, 30, 0).getTime(); // 24/12/2026 23:30 (Cú đêm!)
+    const dayMinus2 = new Date(2026, 11, 23, 10, 0, 0).getTime(); // 23/12/2026 10:00
+
+    const s1 = makeSession('s1', dayMinus2, {
+      mode: 'typing',
+      correctCount: 9,
+      totalQuestions: 10,
+      stationCount: 10,
+      answers: Array.from({ length: 25 }, () => 'Động mạch cảnh ngoài'),
+    });
+    const s2 = makeSession('s2', dayMinus1, {
+      mode: 'mcq',
+      correctCount: 10,
+      totalQuestions: 10,
+      stationCount: 10,
+      isOnlineSession: true,
+      answers: Array.from({ length: 20 }, () => 'Thần kinh mặt'),
+    });
+    const s3 = makeSession('s3', day0, {
+      mode: 'paper',
+      correctCount: 7,
+      totalQuestions: 10,
+      stationCount: 80,
+    });
+
+    const profile = computeStudyProfile([s1, s2, s3], day0);
+
+    expect(profile.currentStreak).toBe(3);
+    expect(profile.longestStreak).toBe(3);
+    expect(profile.studiedToday).toBe(true);
+    expect(profile.last7Days).toHaveLength(7);
+    expect(profile.last7Days[6].isToday).toBe(true);
+    expect(profile.last7Days[6].sessionsCount).toBe(1);
+    expect(profile.totalStations).toBe(100);
+
+    expect(profile.badges).toHaveLength(10);
+    for (const b of profile.badges) {
+      expect(isValidClawdGifId(b.gifId)).toBe(true);
+    }
+
+    const byId = new Map(profile.badges.map((b) => [b.id, b]));
+    expect(byId.get('first_run')?.unlocked).toBe(true);
+    expect(byId.get('perfect_score')?.unlocked).toBe(true);
+    expect(byId.get('night_owl')?.unlocked).toBe(true);
+    expect(byId.get('streak_3')?.unlocked).toBe(true);
+    expect(byId.get('streak_7')?.unlocked).toBe(false);
+    expect(byId.get('typing_master')?.unlocked).toBe(true);
+    expect(byId.get('online_gladiator')?.unlocked).toBe(true);
+    expect(byId.get('vascular_ace')?.unlocked).toBe(true);
+    expect(byId.get('nerve_ace')?.unlocked).toBe(true);
+    expect(byId.get('century_stations')?.unlocked).toBe(true);
+
+    const newly = findNewlyUnlockedBadges([s1, s2], [s1, s2, s3], day0);
+    const newlyIds = newly.map((b) => b.id);
+    expect(newlyIds).toContain('streak_3');
+    expect(newlyIds).toContain('century_stations');
+    expect(newlyIds).not.toContain('first_run');
+  });
+
+  it('giữ chuỗi từ hôm qua khi hôm nay chưa làm bài và đặt về 0 nếu bỏ cách > 1 ngày', () => {
+    const today = new Date(2026, 11, 25, 9, 0, 0).getTime();
+    const yesterday = new Date(2026, 11, 24, 20, 0, 0).getTime();
+    const threeDaysAgo = new Date(2026, 11, 22, 15, 0, 0).getTime();
+
+    const activeYesterday = computeStudyProfile([makeSession('y1', yesterday)], today);
+    expect(activeYesterday.studiedToday).toBe(false);
+    expect(activeYesterday.currentStreak).toBe(1);
+
+    const broken = computeStudyProfile([makeSession('old1', threeDaysAgo)], today);
+    expect(broken.currentStreak).toBe(0);
+    expect(broken.longestStreak).toBe(1);
+  });
+
+  it('playUrgentTick an toàn khi tắt tiếng, ngoài ngưỡng 1..10s hoặc không có AudioContext', () => {
+    expect(() => playUrgentTick(10, false, true)).not.toThrow();
+    expect(() => playUrgentTick(3, false, true)).not.toThrow();
+    expect(() => playUrgentTick(11, false, true)).not.toThrow();
+    expect(() => playUrgentTick(0, false, true)).not.toThrow();
+    expect(() => playUrgentTick(5, true, true)).not.toThrow();
+    expect(() => playUrgentTick(5, false, false)).not.toThrow();
   });
 });

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, FastForward, Snowflake, Volume2, VolumeX, XCircle } from 'lucide-react';
+import { Clock, FastForward, Snowflake, Timer, Volume2, VolumeX, XCircle } from 'lucide-react';
 import type { ActiveExamConfig, PreparedExamStation } from '../types';
 import {
   computeExamTimeline,
@@ -10,7 +10,12 @@ import {
   type ExamTimelineState,
 } from '../utils/timer';
 import { getSnakeTransitionDirection } from '../utils/snakePath';
-import { playBell } from '../utils/bell';
+import {
+  playBell,
+  playUrgentTick,
+  readUrgentTickEnabled,
+  saveUrgentTickEnabled,
+} from '../utils/bell';
 import { StationImageView } from '../components/StationImageView';
 import { StationSnakeTracker } from '../components/StationSnakeTracker';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -45,6 +50,9 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
 }) => {
   const [countdownStartMs] = useState<number>(() => Date.now());
   const [muted, setMuted] = useState<boolean>(false);
+  const [urgentTickEnabled, setUrgentTickEnabled] = useState<boolean>(() =>
+    readUrgentTickEnabled(),
+  );
   const [showAbortConfirm, setShowAbortConfirm] = useState<boolean>(false);
   const [mcqSelections, setMcqSelections] = useState<Record<string, string>>({});
   const [typedAnswers, setTypedAnswers] = useState<Record<string, string>>({});
@@ -75,6 +83,9 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
 
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const urgentTickRef = useRef(urgentTickEnabled);
+  urgentTickRef.current = urgentTickEnabled;
+  const lastUrgentTickKeyRef = useRef<string>('');
   const selectionsRef = useRef(mcqSelections);
   selectionsRef.current = mcqSelections;
   const typedRef = useRef(typedAnswers);
@@ -121,6 +132,15 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
     if (next.bellCount > lastBellCountRef.current) {
       lastBellCountRef.current = next.bellCount;
       playBell(mutedRef.current);
+    }
+
+    if (next.phase === 'station' && next.remainingMs > 0 && next.remainingMs <= 10_000) {
+      const sec = Math.ceil(next.remainingMs / 1000);
+      const tickKey = `${next.stationIndex}:${sec}`;
+      if (tickKey !== lastUrgentTickKeyRef.current) {
+        lastUrgentTickKeyRef.current = tickKey;
+        playUrgentTick(sec, mutedRef.current, urgentTickRef.current);
+      }
     }
 
     setTimeline(next);
@@ -482,6 +502,27 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
                   )}
                   <button
                     type="button"
+                    onClick={() => {
+                      setUrgentTickEnabled((prev) => {
+                        const nextVal = !prev;
+                        saveUrgentTickEnabled(nextVal);
+                        return nextVal;
+                      });
+                    }}
+                    aria-label={urgentTickEnabled ? 'Tắt tích-tắc 10 giây cuối' : 'Bật tích-tắc 10 giây cuối'}
+                    title={urgentTickEnabled ? 'Tích-tắc 10s cuối: Bật' : 'Tích-tắc 10s cuối: Tắt'}
+                    data-testid="mobile-urgent-tick-toggle"
+                    className={`relative overflow-hidden flex h-8 w-8 items-center justify-center rounded-full cursor-pointer ${
+                      urgentTickEnabled && !muted
+                        ? 'bg-amber-100 text-amber-900'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    <md-ripple />
+                    <Timer className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setMuted((v) => !v)}
                     aria-label={muted ? 'Bật tiếng chuông' : 'Tắt tiếng chuông'}
                     title={muted ? 'Chuông tắt' : 'Chuông bật'}
@@ -615,6 +656,23 @@ export const ExamRunnerPage: React.FC<ExamRunnerPageProps> = ({
                 >
                   {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                   <span>{muted ? 'Chuông tắt' : 'Chuông bật'}</span>
+                </MdButton>
+
+                <MdButton
+                  variant="tonal"
+                  onClick={() => {
+                    setUrgentTickEnabled((prev) => {
+                      const nextVal = !prev;
+                      saveUrgentTickEnabled(nextVal);
+                      return nextVal;
+                    });
+                  }}
+                  data-testid="urgent-tick-toggle"
+                  className="w-full"
+                  ariaLabel={urgentTickEnabled ? 'Tắt tích-tắc 10 giây cuối' : 'Bật tích-tắc 10 giây cuối'}
+                >
+                  <Timer className="h-4 w-4" />
+                  <span>{urgentTickEnabled ? 'Tích-tắc 10s: Bật' : 'Tích-tắc 10s: Tắt'}</span>
                 </MdButton>
 
                 <MdButton

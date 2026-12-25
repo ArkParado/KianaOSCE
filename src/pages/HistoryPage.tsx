@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Eye, Trash2, Trophy, XCircle } from 'lucide-react';
 import type { ExamSession } from '../types';
 import { deleteExamSession, listExamSessions } from '../db/repository';
+import { computeStudyProfile } from '../utils/achievements';
+import { StudyBadgesPanel } from '../components/StudyBadgesPanel';
 import { ScoreChart } from '../components/ScoreChart';
 import { StationImageView } from '../components/StationImageView';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -11,6 +13,7 @@ export const HistoryPage: React.FC = () => {
   const [sessions, setSessions] = useState<ExamSession[]>([]);
   const [selectedSession, setSelectedSession] = useState<ExamSession | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ExamSession | null>(null);
+  const studyProfile = useMemo(() => computeStudyProfile(sessions), [sessions]);
 
   const loadSessions = useCallback(async () => {
     const list = await listExamSessions();
@@ -156,6 +159,8 @@ export const HistoryPage: React.FC = () => {
 
   return (
     <div className="paper-sheet-lg rounded-[28px] p-5 sm:p-6 space-y-6">
+      <StudyBadgesPanel profile={studyProfile} />
+
       <ScoreChart sessions={sessions} />
 
       <div className="space-y-3">
