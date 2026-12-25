@@ -33,9 +33,10 @@ import {
   type PublicPlayerInfo,
   type RoomPhase,
   type RoomSettings,
+  type StationAccuracySummary,
 } from './onlineProtocol';
 
-export const ROOM_TTL_MS = 24 * 60 * 60 * 1000; // 24 giờ không hoạt động thì tự xóa phòng
+export const ROOM_TTL_MS = 4 * 60 * 60 * 1000; // 4 giờ không hoạt động thì tự xóa phòng
 
 export interface StoredPlayer {
   playerId: string;
@@ -45,6 +46,13 @@ export interface StoredPlayer {
   connected: boolean;
   /** Thứ tự đứng hàng trong phòng chờ (0..N-1). Chỉ tính slot 1..N cho người tham gia thi. */
   order: number;
+}
+
+export interface StoredSpectator {
+  playerId: string;
+  playerToken: string;
+  name: string;
+  connected: boolean;
 }
 
 export interface StoredStationAssignment {
@@ -74,6 +82,8 @@ export interface StoredRoomState {
   phase: RoomPhase;
   settings: RoomSettings;
   players: StoredPlayer[];
+  /** Danh sách khán giả tách riêng khỏi thí sinh, không chiếm 20 slot thi và không ảnh hưởng băng chuyền */
+  spectators?: StoredSpectator[];
   /** Bộ S trạm cố định cho lượt thi hiện tại (ẩn tới khi P1 lật mở, không đổi ảnh suốt buổi thi) */
   stations: StoredStationDeckEntry[];
   /** Map playerId -> danh sách phân bổ câu hỏi cho trạm 1..S */
@@ -84,8 +94,10 @@ export interface StoredRoomState {
   phaseStartedAtMs: number | null;
   phaseEndsAtMs: number | null;
   createdAtMs: number;
-  /** Mốc thời gian tương tác gần nhất để dọn phòng hết hạn (TTL 24h) */
+  /** Mốc thời gian tương tác gần nhất để dọn phòng hết hạn (TTL 4h) */
   lastActivityMs?: number;
+  /** Cờ chống ghi lặp thống kê độ khó cộng đồng cho cùng 1 vòng thi */
+  crowdStatsRecorded?: boolean;
   /** Bộ đề tự tạo do Host tải lên (ảnh lưu riêng trong bảng SQLite custom_images) */
   customDeck?: StoredCustomDeck | null;
 }
@@ -96,6 +108,7 @@ export function createInitialRoomState(roomCode: string, nowMs: number = Date.no
     phase: 'lobby',
     settings: { ...DEFAULT_ROOM_SETTINGS },
     players: [],
+    spectators: [],
     stations: [],
     assignments: {},
     currentTick: 0,
@@ -104,6 +117,7 @@ export function createInitialRoomState(roomCode: string, nowMs: number = Date.no
     phaseEndsAtMs: null,
     createdAtMs: nowMs,
     lastActivityMs: nowMs,
+    crowdStatsRecorded: false,
     customDeck: null,
   };
 }
@@ -205,6 +219,7 @@ export function sanitizeRoomSettings(
       typeof patch.earlyAdvanceWhenAllSubmitted === 'boolean'
         ? patch.earlyAdvanceWhenAllSubmitted
         : current.earlyAdvanceWhenAllSubmitted,
+    isPublic: typeof patch.isPublic === 'boolean' ? patch.isPublic : Boolean(current.isPublic),
   };
 }
 
@@ -467,6 +482,7 @@ export function startOnlineExam(
       totalTicks,
       phaseStartedAtMs: nowMs,
       phaseEndsAtMs: nowMs + PRE_EXAM_COUNTDOWN_SEC * 1000,
+      crowdStatsRecorded: false,
     },
   };
 }
@@ -537,6 +553,7 @@ export function resetRoomToLobby(state: StoredRoomState): StoredRoomState {
     totalTicks: 0,
     phaseStartedAtMs: null,
     phaseEndsAtMs: null,
+    crowdStatsRecorded: false,
   };
 }
 
@@ -695,6 +712,68 @@ export function buildPersonalReview(
       isCorrect: gradeAssignment(state.settings.mode, a),
     };
   });
+}
+
+export function computeStationStats(state: StoredRoomState): StationAccuracySummary[] {
+  const participants = getActiveParticipants(state);
+  return state.stations.map((stationMeta) => {
+    let totalAttempted = 0;
+    let correctCount = 0;
+    for (const p of participants) {
+      const assign = state.assignments[p.playerId]?.find(
+        (a) => a.stationNumber === stationMeta.stationNumber,
+      );
+      if (!assign) continue;
+      totalAttempted++;
+      if (gradeAssignment(state.settings.mode, assign)) {
+        correctCount++;
+      }
+    }
+    return {
+      stationNumber: stationMeta.stationNumber,
+      stationTitle: stationMeta.title,
+      correctCount,
+      totalAttempted,
+      accuracyPercent:
+        totalAttempted > 0 ? Math.round((correctCount / totalAttempted) * 100) : 0,
+    };
+  });
+}
+
+export interface GradedCrowdStatItem {
+  itemKey: string;
+  imagePath: string;
+  detailNum: number;
+  stationTitle: string;
+  correctAnswer: string;
+  isCorrect: boolean;
+}
+
+/**
+ * Chỉ trích xuất kết quả từ các bộ đề mặc định (built-in) để thống kê độ khó cộng đồng.
+ * Tuyệt đối bỏ qua bộ đề tự tạo (custom / đường dẫn /api/).
+ */
+export function extractBuiltInGradedItems(state: StoredRoomState): GradedCrowdStatItem[] {
+  if (state.settings.deckId === 'custom') return [];
+  const participants = getActiveParticipants(state);
+  const out: GradedCrowdStatItem[] = [];
+  for (const p of participants) {
+    const list = state.assignments[p.playerId] ?? [];
+    for (const a of list) {
+      const stationMeta = state.stations.find((s) => s.stationNumber === a.stationNumber);
+      const imagePath = stationMeta?.imagePath ?? '';
+      if (!imagePath || imagePath.startsWith('/api/')) continue;
+      out.push({
+        itemKey: `${imagePath}#${a.detailNumber}`,
+        imagePath,
+        detailNum: a.detailNumber,
+        stationTitle: stationMeta?.title ?? `Trạm ${a.stationNumber}`,
+        correctAnswer: a.correctAnswer,
+        isCorrect: gradeAssignment(state.settings.mode, a),
+      });
+    }
+  }
+  return out;
 }
 
 export function computeHardestItems(state: StoredRoomState): HardestItemSummary[] {
@@ -923,14 +1002,19 @@ export function buildSnapshotForViewer(
   });
 
   const viewer = publicPlayers.find((p) => p.playerId === viewerPlayerId);
+  const spectatorViewer = !viewer
+    ? (state.spectators ?? []).find((s) => s.playerId === viewerPlayerId)
+    : undefined;
+  const isSpectator = Boolean(spectatorViewer);
   const viewerSlot = viewer?.slot ?? 0;
   const viewerPos =
-    state.phase === 'running'
+    !isSpectator && state.phase === 'running'
       ? computeStationForSlotAtTick(viewerSlot, state.currentTick, effectiveStationCount)
       : null;
 
   let activeStation: ActiveStationPayload | null = null;
   if (
+    !isSpectator &&
     state.phase === 'running' &&
     viewer &&
     viewer.queueState === 'active' &&
@@ -955,7 +1039,12 @@ export function buildSnapshotForViewer(
   }
 
   let proctorStations: ProctorStationSnapshot[] | undefined;
-  if (viewer?.isHost && !state.settings.hostParticipates && state.phase === 'running') {
+  if (
+    !isSpectator &&
+    viewer?.isHost &&
+    !state.settings.hostParticipates &&
+    state.phase === 'running'
+  ) {
     proctorStations = conveyor.map((c, idx) => {
       const deckEntry = state.stations[idx];
       const occ = occupantByStation.get(c.stationNumber);
@@ -973,6 +1062,7 @@ export function buildSnapshotForViewer(
 
   const ticksUntilRoomFinish =
     state.phase === 'running' ? Math.max(0, totalTicks - state.currentTick + 1) : 0;
+  const connectedSpectatorCount = (state.spectators ?? []).filter((s) => s.connected).length;
 
   return {
     roomCode: state.roomCode,
@@ -983,24 +1073,38 @@ export function buildSnapshotForViewer(
     effectiveStationCount,
     currentTick: state.currentTick,
     totalTicks,
-    you: {
-      playerId: viewer?.playerId ?? viewerPlayerId,
-      slot: viewerSlot,
-      isHost: viewer?.isHost ?? false,
-      name: viewer?.name ?? '',
-      queueState: viewer?.queueState ?? 'entry_queue',
-      ticksUntilEntry: viewerPos?.ticksUntilEntry ?? 0,
-      ticksUntilRoomFinish,
-    },
+    you: isSpectator && spectatorViewer
+      ? {
+          playerId: spectatorViewer.playerId,
+          slot: 0,
+          isHost: false,
+          isSpectator: true,
+          name: spectatorViewer.name,
+          queueState: 'spectator',
+          ticksUntilEntry: 0,
+          ticksUntilRoomFinish,
+        }
+      : {
+          playerId: viewer?.playerId ?? viewerPlayerId,
+          slot: viewerSlot,
+          isHost: viewer?.isHost ?? false,
+          isSpectator: false,
+          name: viewer?.name ?? '',
+          queueState: viewer?.queueState ?? 'entry_queue',
+          ticksUntilEntry: viewerPos?.ticksUntilEntry ?? 0,
+          ticksUntilRoomFinish,
+        },
+    spectatorCount: connectedSpectatorCount,
     players: publicPlayers,
     conveyor,
     activeStation,
     proctorStations,
     customDeckSummary: getCustomDeckSummary(state.customDeck),
+    stationStats: state.phase === 'results' ? computeStationStats(state) : undefined,
     hardestItems: state.phase === 'results' ? computeHardestItems(state) : undefined,
     results: state.phase === 'results' ? computeRoomResults(state) : undefined,
     personalReview:
-      state.phase === 'results' && viewerSlot > 0
+      !isSpectator && state.phase === 'results' && viewerSlot > 0
         ? buildPersonalReview(state, viewerPlayerId)
         : undefined,
   };

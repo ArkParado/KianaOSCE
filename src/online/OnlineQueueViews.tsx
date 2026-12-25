@@ -1,5 +1,14 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, Clock, Hourglass, Volume2, WifiOff } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Eye,
+  Hourglass,
+  LogOut,
+  Volume2,
+  WifiOff,
+} from 'lucide-react';
 import type { OnlineRoomSnapshot, WaitChatMessage } from '../shared/onlineProtocol';
 import { ConveyorMap } from './ConveyorMap';
 import { WaitRoomChat } from './WaitRoomChat';
@@ -233,6 +242,157 @@ export const OnlinePostWaitView: React.FC<{
           />
         </div>
       </div>
+    </div>
+  );
+};
+
+export const OnlineSpectatorView: React.FC<{
+  snapshot: OnlineRoomSnapshot;
+  remainingMs: number;
+  timerLabel: string;
+  isWarning: boolean;
+  onLeaveRoom?: () => void;
+}> = ({ snapshot, remainingMs, timerLabel, isWarning, onLeaveRoom }) => {
+  const entryPlayers = snapshot.players.filter((p) => p.queueState === 'entry_queue');
+  const activePlayers = snapshot.players.filter((p) => p.queueState === 'active');
+  const finishedPlayers = snapshot.players.filter((p) => p.queueState === 'post_wait');
+  const totalParticipants = snapshot.players.filter((p) => p.slot > 0).length;
+  const durationMs = Math.max(1000, snapshot.settings.stationDurationSec * 1000);
+  const progressPct = Math.max(0, Math.min(100, (remainingMs / durationMs) * 100));
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-4 px-3 py-4 sm:px-4">
+      <div
+        data-testid="online-spectator-banner"
+        className="paper-sheet-lg flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3"
+      >
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-3 py-1 text-xs font-extrabold text-indigo-900">
+            <Eye className="h-3.5 w-3.5" />
+            KHÁN GIẢ • PHÒNG {snapshot.roomCode}
+          </span>
+          <span
+            className={`rounded-full px-3 py-1 text-sm font-black tabular-nums ${
+              isWarning ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-900 text-white'
+            }`}
+          >
+            {timerLabel}
+          </span>
+          <span className="text-xs font-bold text-[var(--md-sys-color-on-surface-variant)]">
+            Nhịp {snapshot.currentTick}/{snapshot.totalTicks} • Đang xem: {snapshot.spectatorCount ?? 1}
+          </span>
+        </div>
+
+        {onLeaveRoom && (
+          <button
+            type="button"
+            onClick={onLeaveRoom}
+            className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Rời phòng
+          </button>
+        )}
+      </div>
+
+      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--md-sys-color-surface-container)]">
+        <div
+          className={`h-full rounded-full transition-all duration-150 ${
+            isWarning ? 'bg-rose-500' : 'bg-[var(--md-sys-color-primary)]'
+          }`}
+          style={{ width: `${progressPct}%` }}
+        />
+      </div>
+
+      <ConveyorMap
+        conveyor={snapshot.conveyor}
+        viewerSlot={0}
+        viewerQueueState="spectator"
+        currentTick={snapshot.currentTick}
+        totalTicks={snapshot.totalTicks}
+      />
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="paper-sheet rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs font-extrabold uppercase tracking-wider text-amber-800">
+            <span>Hàng chờ vào</span>
+            <span>{entryPlayers.length}</span>
+          </div>
+          {entryPlayers.length === 0 ? (
+            <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">Không còn thí sinh chờ.</p>
+          ) : (
+            <ul className="space-y-1.5 text-xs">
+              {entryPlayers.map((p) => (
+                <li
+                  key={p.playerId}
+                  className="flex items-center justify-between rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-3 py-1.5 font-bold"
+                >
+                  <span className="truncate">
+                    P{p.slot} • {p.name}
+                  </span>
+                  {!p.connected && <WifiOff className="h-3 w-3 text-slate-400 shrink-0" />}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="paper-sheet rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs font-extrabold uppercase tracking-wider text-[var(--md-sys-color-primary)]">
+            <span>Đang chạy trạm</span>
+            <span>{activePlayers.length}</span>
+          </div>
+          {activePlayers.length === 0 ? (
+            <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">Chưa có thí sinh ở trạm.</p>
+          ) : (
+            <ul className="space-y-1.5 text-xs">
+              {activePlayers.map((p) => (
+                <li
+                  key={p.playerId}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-primary-container)]/35 px-3 py-1.5 font-bold"
+                >
+                  <span className="truncate">
+                    P{p.slot} • {p.name}
+                  </span>
+                  <span className="shrink-0 rounded-full bg-[var(--md-sys-color-primary)] px-2 py-0.5 text-[10px] font-black text-[var(--md-sys-color-on-primary)]">
+                    T{p.currentStation} {p.lockedCurrentTick ? '✓' : p.submittedCurrentTick ? '•' : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="paper-sheet rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs font-extrabold uppercase tracking-wider text-emerald-800">
+            <span>Đã về đích</span>
+            <span>
+              {finishedPlayers.length}/{totalParticipants}
+            </span>
+          </div>
+          {finishedPlayers.length === 0 ? (
+            <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">Chưa có ai hoàn thành.</p>
+          ) : (
+            <ul className="space-y-1.5 text-xs">
+              {finishedPlayers.map((p) => (
+                <li
+                  key={p.playerId}
+                  className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 font-bold text-emerald-900"
+                >
+                  <span className="truncate">
+                    P{p.slot} • {p.name}
+                  </span>
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      <p className="text-center text-xs text-[var(--md-sys-color-on-surface-variant)]">
+        Chế độ Khán giả ẩn hoàn toàn đề thi và đáp án trong lúc phòng đang chạy để đảm bảo công bằng.
+      </p>
     </div>
   );
 };

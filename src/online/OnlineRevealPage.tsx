@@ -2,12 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   Award,
+  BarChart3,
   BookmarkPlus,
   Check,
   CheckCircle2,
   Copy,
   Crown,
   FastForward,
+  FileSpreadsheet,
   Filter,
   Flame,
   ImageDown,
@@ -19,6 +21,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { OnlineRoomSnapshot } from '../shared/onlineProtocol';
+import { downloadRoomResultsCsv } from './backendApi';
 import { resolveOnlineImageUrl } from './onlineConfig';
 import { ClawdSlotAvatar } from './ClawdSlotAvatar';
 import { exportScoreboardToPng } from './exportScoreboardPng';
@@ -36,6 +39,7 @@ import { playBell } from '../utils/bell';
 interface OnlineRevealPageProps {
   snapshot: OnlineRoomSnapshot;
   serverUrl: string;
+  sessionToken?: string | null;
   clockOffsetMs: number;
   onSkipReveal: () => void;
   onResetLobby: () => void;
@@ -46,6 +50,7 @@ interface OnlineRevealPageProps {
 export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
   snapshot,
   serverUrl,
+  sessionToken = null,
   clockOffsetMs,
   onSkipReveal,
   onResetLobby,
@@ -58,6 +63,7 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
   const [onlyWrong, setOnlyWrong] = useState<boolean>(false);
   const [copiedBoard, setCopiedBoard] = useState<boolean>(false);
   const [exportingPng, setExportingPng] = useState<boolean>(false);
+  const [exportingCsv, setExportingCsv] = useState<boolean>(false);
   const [syncingWrong, setSyncingWrong] = useState<boolean>(false);
   const [syncedMessage, setSyncedMessage] = useState<string | null>(null);
   const [historySaved, setHistorySaved] = useState<boolean>(false);
@@ -73,6 +79,7 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
   const results = snapshot.results ?? [];
   const personalReview = snapshot.personalReview ?? [];
   const hardestItems = snapshot.hardestItems ?? [];
+  const stationStats = snapshot.stationStats ?? [];
 
   const podiumTop3 = useMemo(() => {
     const sorted = [...results].sort((a, b) => a.rank - b.rank || a.slot - b.slot);
@@ -185,6 +192,37 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
       await exportScoreboardToPng(snapshot);
     } finally {
       setExportingPng(false);
+    }
+  };
+
+  const handleExportCsv = async () => {
+    if (exportingCsv || results.length === 0) return;
+    setExportingCsv(true);
+    try {
+      let csvText = '';
+      if (sessionToken) {
+        csvText = await downloadRoomResultsCsv(serverUrl, snapshot.roomCode, sessionToken);
+      } else {
+        const header = 'Hạng,Vị trí,Họ tên,Đúng,Tổng câu,Điểm (/10),Đã trả lời';
+        const rows = displayedResults.map(
+          (r) =>
+            `${r.rank},P${r.slot},"${r.name.replace(/"/g, '""')}",${r.correctCount},${r.totalQuestions},${r.score10},${r.answeredCount}`,
+        );
+        csvText = `\uFEFF${[header, ...rows].join('\r\n')}`;
+      }
+      const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `KianaOSCE_KetQua_${snapshot.roomCode}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      // ignore download error
+    } finally {
+      setExportingCsv(false);
     }
   };
 
@@ -352,6 +390,15 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
               <ImageDown className="mr-1.5 inline h-4 w-4" />
               {exportingPng ? 'Đang xuất...' : 'Lưu ảnh PNG'}
             </MdButton>
+            <MdButton
+              variant="outlined"
+              disabled={exportingCsv || results.length === 0}
+              onClick={handleExportCsv}
+              data-testid="export-scoreboard-csv-btn"
+            >
+              <FileSpreadsheet className="mr-1.5 inline h-4 w-4" />
+              {exportingCsv ? 'Đang xuất...' : 'Xuất CSV (Excel)'}
+            </MdButton>
             {isHost && (
               <MdButton
                 variant="filled"
@@ -460,6 +507,56 @@ export const OnlineRevealPage: React.FC<OnlineRevealPageProps> = ({
                 <div />
               )}
             </div>
+          </div>
+        </section>
+      )}
+
+      {/* Thống kê tỷ lệ đúng theo từng trạm */}
+      {stationStats.length > 0 && (
+        <section
+          data-testid="online-station-stats"
+          className="paper-sheet-lg rounded-[28px] p-5 sm:p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--md-sys-color-outline-variant)] pb-3">
+            <h3 className="inline-flex items-center gap-1.5 text-base font-extrabold text-[var(--md-sys-color-on-surface)]">
+              <BarChart3 className="h-5 w-5 text-[var(--md-sys-color-primary)]" />
+              Tỷ lệ làm đúng theo từng trạm
+            </h3>
+            <span className="text-xs font-semibold text-[var(--md-sys-color-on-surface-variant)]">
+              Giúp cả lớp nhận diện ngay trạm nào dễ mất điểm nhất
+            </span>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {stationStats.map((st) => {
+              const tone =
+                st.accuracyPercent >= 75
+                  ? 'bg-emerald-500'
+                  : st.accuracyPercent >= 45
+                    ? 'bg-amber-500'
+                    : 'bg-rose-500';
+              return (
+                <div
+                  key={st.stationNumber}
+                  className="rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] p-3"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-extrabold text-[var(--md-sys-color-on-surface)] truncate">
+                      Trạm {st.stationNumber}: {st.stationTitle}
+                    </span>
+                    <span className="shrink-0 font-black tabular-nums text-[var(--md-sys-color-primary)]">
+                      {st.correctCount}/{st.totalAttempted} ({st.accuracyPercent}%)
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--md-sys-color-surface-container)]">
+                    <div
+                      className={`h-full rounded-full ${tone}`}
+                      style={{ width: `${st.accuracyPercent}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
       )}

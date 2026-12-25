@@ -4,17 +4,30 @@ import {
   isValidRoomCode,
   normalizeRoomCode,
   type CustomDeckUploadPayload,
+  type PublicRoomListing,
 } from '../../src/shared/onlineProtocol';
+import { queryCrowdTraps } from './d1Analytics';
+import {
+  handleGetDailyChallenge,
+  handleGetDailyLeaderboard,
+  handleSubmitDailyChallenge,
+} from './dailyHandler';
+import { handlePullProgressSync, handlePushProgressSync } from './progressSyncHandler';
 import {
   SlidingWindowRateLimiter,
   buildCorsHeaders,
   extractClientIp,
   isOriginAllowed,
 } from './security';
+import {
+  handleGetSharedDeck,
+  handleGetSharedDeckImage,
+  handleShareDeck,
+} from './sharedDecksHandler';
 
 export { ExamRoomDO };
 
-const rateLimiter = new SlidingWindowRateLimiter(2000);
+const rateLimiter = new SlidingWindowRateLimiter(3000);
 
 const CREATE_ROOM_LIMIT = 12; // tối đa 12 phòng / 5 phút / IP
 const CREATE_ROOM_WINDOW_MS = 5 * 60 * 1000;
@@ -22,6 +35,14 @@ const CUSTOM_DECK_LIMIT = 20; // tối đa 20 lần tải bộ đề / 5 phút /
 const CUSTOM_DECK_WINDOW_MS = 5 * 60 * 1000;
 const ROOM_INFO_LIMIT = 60; // tối đa 60 lần tra mã phòng / phút / IP
 const ROOM_INFO_WINDOW_MS = 60 * 1000;
+const DAILY_SUBMIT_LIMIT = 10; // tối đa 10 lượt nộp thử thách ngày / 10 phút / IP
+const DAILY_SUBMIT_WINDOW_MS = 10 * 60 * 1000;
+const SHARE_DECK_LIMIT = 8; // tối đa 8 bộ đề chia sẻ / 10 phút / IP
+const SHARE_DECK_WINDOW_MS = 10 * 60 * 1000;
+const SYNC_PUSH_LIMIT = 10; // tối đa 10 lần tạo mã đồng bộ / 10 phút / IP
+const SYNC_PUSH_WINDOW_MS = 10 * 60 * 1000;
+const SYNC_PULL_LIMIT = 30; // tối đa 30 lần tra mã đồng bộ / phút / IP
+const SYNC_PULL_WINDOW_MS = 60 * 1000;
 
 function getExtraAllowedOrigins(env: Env): string | undefined {
   const maybe = (env as unknown as { ALLOWED_ORIGINS?: unknown }).ALLOWED_ORIGINS;
@@ -82,7 +103,20 @@ export default {
       );
     }
 
-    // Kiểm tra Origin hợp lệ cho mọi API mutating & WebSocket (trừ ảnh <img> GET không mang Origin)
+    // Ảnh chia sẻ & ảnh phòng tự tạo: đặt TRƯỚC bước kiểm tra Origin để thẻ <img> không mang Origin vẫn load được
+    const sharedDeckImgMatch = pathname.match(
+      /^\/api\/decks\/([A-Za-z0-9-]+)\/images\/([A-Za-z0-9_-]+)$/,
+    );
+    if (sharedDeckImgMatch && request.method === 'GET') {
+      return handleGetSharedDeckImage(
+        sharedDeckImgMatch[1],
+        sharedDeckImgMatch[2],
+        origin,
+        extraOrigins,
+        env,
+      );
+    }
+
     const customImgMatch = pathname.match(
       /^\/api\/rooms\/([A-Za-z0-9]+)\/custom-images\/([A-Za-z0-9_-]+)$/,
     );
@@ -169,6 +203,182 @@ export default {
         503,
         corsHeaders,
       );
+    }
+
+    // Sảnh Phòng Công Khai (ĐẶT TRƯỚC regex /api/rooms/:code vì "PUBLIC" cũng dài 6 ký tự!)
+    if (pathname === '/api/rooms/public' && request.method === 'GET') {
+      const rl = rateLimiter.check(`pub:${clientIp}`, ROOM_INFO_LIMIT, ROOM_INFO_WINDOW_MS);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { error: `Quá nhiều lượt tải sảnh. Thử lại sau ${rl.retryAfterSec} giây.` },
+          429,
+          corsHeaders,
+          { 'Retry-After': String(rl.retryAfterSec) },
+        );
+      }
+      const now = Date.now();
+      const rows = await env.DB.prepare(
+        `SELECT room_code, host_name, deck_id, deck_label, mode,
+                station_count, station_duration_sec, participant_count, max_players,
+                phase, updated_at
+         FROM public_rooms
+         WHERE expires_at > ?
+         ORDER BY
+           CASE phase WHEN 'lobby' THEN 0 WHEN 'countdown' THEN 1 ELSE 2 END,
+           updated_at DESC
+         LIMIT 30`,
+      )
+        .bind(now)
+        .all<{
+          room_code: string;
+          host_name: string;
+          deck_id: PublicRoomListing['deckId'];
+          deck_label: string;
+          mode: PublicRoomListing['mode'];
+          station_count: number;
+          station_duration_sec: number;
+          participant_count: number;
+          max_players: number;
+          phase: PublicRoomListing['phase'];
+          updated_at: number;
+        }>();
+      const rooms: PublicRoomListing[] = (rows.results ?? []).map((r) => ({
+        roomCode: r.room_code,
+        hostName: r.host_name,
+        deckId: r.deck_id,
+        deckLabel: r.deck_label,
+        mode: r.mode,
+        stationCount: r.station_count,
+        stationDurationSec: r.station_duration_sec,
+        participantCount: r.participant_count,
+        maxPlayers: r.max_players,
+        phase: r.phase,
+        updatedAt: r.updated_at,
+      }));
+      return jsonResponse({ rooms, serverNowMs: now }, 200, corsHeaders);
+    }
+
+    // Xuất bảng điểm tổng hợp CSV (có BOM UTF-8 cho Excel Windows)
+    const resultsCsvMatch = pathname.match(/^\/api\/rooms\/([A-Za-z0-9]+)\/results\.csv$/);
+    if (resultsCsvMatch && request.method === 'GET') {
+      const code = normalizeRoomCode(resultsCsvMatch[1]);
+      if (!isValidRoomCode(code)) {
+        return jsonResponse({ error: 'Mã phòng không hợp lệ.' }, 400, corsHeaders);
+      }
+      const token = url.searchParams.get('token') ?? '';
+      const stub = env.EXAM_ROOMS.getByName(code);
+      const res = await stub.exportResultsCsv(token);
+      if (!res.ok) {
+        return jsonResponse({ error: res.error }, res.status, corsHeaders);
+      }
+      return new Response(res.csv, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="KianaOSCE_KetQua_${res.roomCode}.csv"`,
+          'Cache-Control': 'no-store',
+          ...corsHeaders,
+        },
+      });
+    }
+
+    // Thử thách Hằng Ngày (Daily OSCE Challenge)
+    if (pathname === '/api/daily' && request.method === 'GET') {
+      return handleGetDailyChallenge(url, env, corsHeaders);
+    }
+    if (pathname === '/api/daily/leaderboard' && request.method === 'GET') {
+      return handleGetDailyLeaderboard(url, env, corsHeaders);
+    }
+    if (pathname === '/api/daily/submit' && request.method === 'POST') {
+      const rl = rateLimiter.check(
+        `daily:${clientIp}`,
+        DAILY_SUBMIT_LIMIT,
+        DAILY_SUBMIT_WINDOW_MS,
+      );
+      if (!rl.allowed) {
+        return jsonResponse(
+          { error: `Bạn nộp bài quá nhanh. Vui lòng thử lại sau ${rl.retryAfterSec} giây.` },
+          429,
+          corsHeaders,
+          { 'Retry-After': String(rl.retryAfterSec) },
+        );
+      }
+      return handleSubmitDailyChallenge(request, env, corsHeaders);
+    }
+
+    // Bản đồ chi tiết hay sai toàn cộng đồng (Crowd Difficulty Analytics)
+    if (pathname === '/api/analytics/traps' && request.method === 'GET') {
+      const rl = rateLimiter.check(`traps:${clientIp}`, ROOM_INFO_LIMIT, ROOM_INFO_WINDOW_MS);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { error: `Quá nhiều lượt truy vấn. Thử lại sau ${rl.retryAfterSec} giây.` },
+          429,
+          corsHeaders,
+          { 'Retry-After': String(rl.retryAfterSec) },
+        );
+      }
+      const limitParam = Number.parseInt(url.searchParams.get('limit') ?? '20', 10);
+      const minParam = Number.parseInt(url.searchParams.get('minAttempts') ?? '2', 10);
+      const data = await queryCrowdTraps(
+        env.DB,
+        Number.isFinite(limitParam) ? limitParam : 20,
+        Number.isFinite(minParam) ? minParam : 2,
+      );
+      return jsonResponse(data, 200, corsHeaders);
+    }
+
+    // Kho Chia Sẻ Bộ Đề Bằng Mã Link (D1)
+    if (pathname === '/api/decks/share' && request.method === 'POST') {
+      const rl = rateLimiter.check(`share:${clientIp}`, SHARE_DECK_LIMIT, SHARE_DECK_WINDOW_MS);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { error: `Bạn chia sẻ bộ đề quá nhanh. Vui lòng chờ ${rl.retryAfterSec} giây.` },
+          429,
+          corsHeaders,
+          { 'Retry-After': String(rl.retryAfterSec) },
+        );
+      }
+      return handleShareDeck(request, env, corsHeaders);
+    }
+    const sharedDeckMatch = pathname.match(/^\/api\/decks\/([A-Za-z0-9-]+)$/);
+    if (sharedDeckMatch && request.method === 'GET') {
+      const rl = rateLimiter.check(`deckget:${clientIp}`, ROOM_INFO_LIMIT, ROOM_INFO_WINDOW_MS);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { error: `Quá nhiều lượt tải bộ đề. Thử lại sau ${rl.retryAfterSec} giây.` },
+          429,
+          corsHeaders,
+          { 'Retry-After': String(rl.retryAfterSec) },
+        );
+      }
+      return handleGetSharedDeck(sharedDeckMatch[1], url, env, corsHeaders);
+    }
+
+    // Mã Đồng Bộ Tiến Độ 1-Click (Laptop <-> Điện thoại)
+    if (pathname === '/api/sync/push' && request.method === 'POST') {
+      const rl = rateLimiter.check(`syncpush:${clientIp}`, SYNC_PUSH_LIMIT, SYNC_PUSH_WINDOW_MS);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { error: `Bạn tạo mã đồng bộ quá nhanh. Thử lại sau ${rl.retryAfterSec} giây.` },
+          429,
+          corsHeaders,
+          { 'Retry-After': String(rl.retryAfterSec) },
+        );
+      }
+      return handlePushProgressSync(request, env, corsHeaders);
+    }
+    const syncPullMatch = pathname.match(/^\/api\/sync\/([A-Za-z0-9-]+)$/);
+    if (syncPullMatch && request.method === 'GET') {
+      const rl = rateLimiter.check(`syncpull:${clientIp}`, SYNC_PULL_LIMIT, SYNC_PULL_WINDOW_MS);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { error: `Quá nhiều lượt tra mã đồng bộ. Thử lại sau ${rl.retryAfterSec} giây.` },
+          429,
+          corsHeaders,
+          { 'Retry-After': String(rl.retryAfterSec) },
+        );
+      }
+      return handlePullProgressSync(syncPullMatch[1], env, corsHeaders);
     }
 
     // Bộ đề tự tạo cho phòng Online: tải lên & phục vụ ảnh tách biệt trong Durable Object SQLite
@@ -266,5 +476,21 @@ export default {
     }
 
     return jsonResponse({ error: 'Không tìm thấy endpoint.' }, 404, corsHeaders);
+  },
+
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    const now = Date.now();
+    try {
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM public_rooms WHERE expires_at <= ?').bind(now),
+        env.DB.prepare(
+          'DELETE FROM shared_deck_images WHERE deck_code IN (SELECT deck_code FROM shared_decks WHERE expires_at <= ?)',
+        ).bind(now),
+        env.DB.prepare('DELETE FROM shared_decks WHERE expires_at <= ?').bind(now),
+        env.DB.prepare('DELETE FROM progress_sync_snapshots WHERE expires_at <= ?').bind(now),
+      ]);
+    } catch {
+      // Cron cleanup best-effort
+    }
   },
 } satisfies ExportedHandler<Env>;

@@ -1,28 +1,33 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { RefreshCw, WifiOff } from 'lucide-react';
+import type { ActiveExamConfig } from '../types';
 import { useOnlineRoom } from './useOnlineRoom';
-import { OnlineHubPage } from './OnlineHubPage';
+import { OnlineHubPage, type OnlineHubSubTab } from './OnlineHubPage';
 import { OnlineLobbyPage } from './OnlineLobbyPage';
 import { OnlineExamPage } from './OnlineExamPage';
 import { OnlineRevealPage } from './OnlineRevealPage';
 
 interface OnlineArenaPageProps {
   initialRoomCode?: string;
+  initialSubTab?: OnlineHubSubTab;
   snowEnabled: boolean;
   onToggleSnow: () => void;
   onActiveFullscreenChange: (isFullscreen: boolean) => void;
   onRoomConnectedChange?: (inRoom: boolean) => void;
   onGoToOfflineExam?: () => void;
+  onStartTrapExam?: (config: ActiveExamConfig) => void;
 }
 
 export const OnlineArenaPage: React.FC<OnlineArenaPageProps> = ({
   initialRoomCode = '',
+  initialSubTab = 'rooms',
   snowEnabled,
   onToggleSnow,
   onActiveFullscreenChange,
   onRoomConnectedChange,
   onGoToOfflineExam,
+  onStartTrapExam,
 }) => {
   const room = useOnlineRoom(initialRoomCode);
   const phase = room.snapshot?.phase ?? null;
@@ -96,13 +101,17 @@ export const OnlineArenaPage: React.FC<OnlineArenaPageProps> = ({
         {connectionBanner}
         <OnlineHubPage
           initialRoomCode={initialRoomCode}
+          initialSubTab={initialSubTab}
           serverUrl={room.serverUrl}
           onChangeServerUrl={room.setServerUrl}
           status={room.status}
           error={room.error}
+          lastJoinBlockedRoomCode={room.lastJoinBlockedRoomCode}
           onClearError={room.clearError}
           onCreateRoom={room.createRoom}
           onJoinRoom={room.joinRoom}
+          onJoinAsSpectator={room.joinRoomAsSpectator}
+          onStartTrapExam={onStartTrapExam}
         />
       </>
     );
@@ -144,6 +153,7 @@ export const OnlineArenaPage: React.FC<OnlineArenaPageProps> = ({
           onSubmitAnswer={room.submitAnswer}
           onSendWaitChat={room.sendWaitChat}
           onAbortExam={room.abortExam}
+          onLeaveRoom={room.leaveRoom}
         />
       </>
     );
@@ -155,6 +165,7 @@ export const OnlineArenaPage: React.FC<OnlineArenaPageProps> = ({
       <OnlineRevealPage
         snapshot={room.snapshot}
         serverUrl={room.serverUrl}
+        sessionToken={room.sessionToken}
         clockOffsetMs={room.clockOffsetMs}
         onSkipReveal={room.skipReveal}
         onResetLobby={room.resetLobby}

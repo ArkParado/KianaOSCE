@@ -2,14 +2,23 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   Copy,
   Download,
   FolderOpen,
+  Link2,
   Pencil,
   Plus,
+  Share2,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
+import {
+  isValidDeckCode,
+  normalizeDeckCode,
+  type SharedDeckMetadata,
+} from '../shared/onlineProtocol';
 import { isStationReady, type Station, type StationSet } from '../types';
 import {
   createStationSet,
@@ -21,10 +30,27 @@ import {
   updateStationSet,
 } from '../db/repository';
 import { exportAllData, importAllData } from '../db/backup';
+import {
+  fetchSharedDeck,
+  importSharedDeckToLocalDb,
+  shareDeckToCloud,
+} from '../online/backendApi';
+import {
+  buildSharedDeckLink,
+  getSavedDisplayName,
+  getSavedWorkerHttpUrl,
+} from '../online/onlineConfig';
+import { RoomQrCode } from '../online/RoomQrCode';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ManageStationsPage } from './ManageStationsPage';
 
-export const ManageSetsPage: React.FC = () => {
+interface ManageSetsPageProps {
+  initialImportDeckCode?: string;
+}
+
+export const ManageSetsPage: React.FC<ManageSetsPageProps> = ({
+  initialImportDeckCode = '',
+}) => {
   const [sets, setSets] = useState<StationSet[]>([]);
   const [allStations, setAllStations] = useState<Station[]>([]);
   const [selectedSet, setSelectedSet] = useState<StationSet | null>(null);
@@ -37,6 +63,24 @@ export const ManageSetsPage: React.FC = () => {
     null,
   );
 
+  // Chia sẻ & Nhận bộ đề bằng mã link (#7)
+  const [sharingSetId, setSharingSetId] = useState<string | null>(null);
+  const [sharedResult, setSharedResult] = useState<{
+    deckCode: string;
+    title: string;
+    stationCount: number;
+    totalDetailCount: number;
+    expiresAt: number;
+  } | null>(null);
+  const [copiedShare, setCopiedShare] = useState<'code' | 'link' | null>(null);
+  const [deckCodeInput, setDeckCodeInput] = useState<string>(() =>
+    normalizeDeckCode(initialImportDeckCode),
+  );
+  const [lookingUpDeck, setLookingUpDeck] = useState<boolean>(false);
+  const [deckPreview, setDeckPreview] = useState<SharedDeckMetadata | null>(null);
+  const [importingShared, setImportingShared] = useState<boolean>(false);
+  const serverUrl = getSavedWorkerHttpUrl();
+
   const loadData = useCallback(async () => {
     const [sList, stList] = await Promise.all([listStationSets(), listAllStations()]);
     setSets(sList);
@@ -46,6 +90,86 @@ export const ManageSetsPage: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const handleLookupSharedDeck = useCallback(
+    async (rawOverride?: string) => {
+      const code = normalizeDeckCode(rawOverride ?? deckCodeInput);
+      if (!isValidDeckCode(code)) {
+        setNotice({ type: 'error', text: 'Mã bộ đề cần đúng 6 ký tự chữ và số (VD: 8K2P9M).' });
+        return;
+      }
+      setLookingUpDeck(true);
+      setDeckPreview(null);
+      setNotice(null);
+      try {
+        const meta = await fetchSharedDeck(serverUrl, code, false);
+        setDeckPreview(meta);
+      } catch (err) {
+        setNotice({
+          type: 'error',
+          text: err instanceof Error ? err.message : 'Không tìm thấy bộ đề với mã này.',
+        });
+      } finally {
+        setLookingUpDeck(false);
+      }
+    },
+    [deckCodeInput, serverUrl],
+  );
+
+  useEffect(() => {
+    const norm = normalizeDeckCode(initialImportDeckCode);
+    if (norm && isValidDeckCode(norm)) {
+      setDeckCodeInput(norm);
+      void handleLookupSharedDeck(norm);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialImportDeckCode]);
+
+  const handleShareSet = async (setItem: StationSet) => {
+    if (sharingSetId) return;
+    setSharingSetId(setItem.id);
+    setNotice(null);
+    try {
+      const targetStations = allStations.filter((st) => st.setId === setItem.id);
+      const res = await shareDeckToCloud(
+        serverUrl,
+        setItem,
+        targetStations,
+        getSavedDisplayName() || 'Sinh viên Y',
+      );
+      setSharedResult(res);
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Không thể chia sẻ bộ đề.',
+      });
+    } finally {
+      setSharingSetId(null);
+    }
+  };
+
+  const handleConfirmImportShared = async () => {
+    if (!deckPreview || importingShared) return;
+    setImportingShared(true);
+    setNotice(null);
+    try {
+      const res = await importSharedDeckToLocalDb(serverUrl, deckPreview.deckCode);
+      setDeckPreview(null);
+      setDeckCodeInput('');
+      await loadData();
+      setNotice({
+        type: 'success',
+        text: `Đã tải bộ "${res.set.name}" (${res.stationsCount} trạm, ${res.imagesCount} ảnh) về máy!`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Lỗi khi tải bộ đề chia sẻ về máy.',
+      });
+    } finally {
+      setImportingShared(false);
+    }
+  };
 
   const handleCreateSet = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,11 +284,11 @@ export const ManageSetsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Tạo bộ trạm mới & Sao lưu */}
+      {/* Tạo bộ trạm mới, Nhận bộ đề chia sẻ & Sao lưu */}
       <div className="grid gap-4 lg:grid-cols-3">
         <form
           onSubmit={handleCreateSet}
-          className="paper-sheet lg:col-span-2 rounded-[28px] p-5 space-y-3"
+          className="paper-sheet rounded-[28px] p-5 space-y-3"
         >
           <h2 className="text-base font-bold text-slate-900">Tạo bộ trạm mới</h2>
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -172,18 +296,74 @@ export const ManageSetsPage: React.FC = () => {
               type="text"
               value={newSetName}
               onChange={(e) => setNewSetName(e.target.value)}
-              placeholder="Nhập tên bộ trạm (VD: Giải phẫu chi trên)..."
-              className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+              placeholder="Tên bộ trạm (VD: Chi trên)..."
+              className="flex-1 min-w-0 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
             />
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--md-sys-color-primary)] px-4 py-2.5 text-sm font-bold text-[var(--md-sys-color-on-primary)] hover:opacity-90 cursor-pointer"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[var(--md-sys-color-primary)] px-4 py-2.5 text-sm font-bold text-[var(--md-sys-color-on-primary)] hover:opacity-90 cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               Thêm bộ
             </button>
           </div>
         </form>
+
+        <div className="paper-sheet rounded-[28px] p-5 space-y-3">
+          <h2 className="text-base font-bold text-slate-900">Nhận bộ đề bằng mã</h2>
+          <p className="text-xs text-slate-500">
+            Nhập mã chia sẻ <code>DECK-XXXXXX</code> để tải thẳng bộ trạm từ bạn bè về máy.
+          </p>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={deckCodeInput}
+              onChange={(e) => setDeckCodeInput(normalizeDeckCode(e.target.value))}
+              placeholder="VD: 8K2P9M"
+              maxLength={12}
+              data-testid="shared-deck-code-input"
+              className="flex-1 min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-center text-sm font-black tracking-widest text-slate-900 uppercase focus:border-sky-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={lookingUpDeck || deckCodeInput.length < 6}
+              onClick={() => void handleLookupSharedDeck()}
+              data-testid="shared-deck-lookup-btn"
+              className="shrink-0 rounded-xl bg-[var(--md-sys-color-primary)] px-3.5 py-2 text-xs font-bold text-[var(--md-sys-color-on-primary)] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+            >
+              {lookingUpDeck ? 'Đang tra...' : 'Tìm'}
+            </button>
+          </div>
+          {deckPreview && (
+            <div className="rounded-xl border border-[var(--md-sys-color-primary)]/40 bg-[var(--md-sys-color-primary-container)]/35 p-3 space-y-2 text-xs">
+              <div className="font-extrabold text-slate-900">
+                {deckPreview.title} ({deckPreview.deckCode})
+              </div>
+              <div className="text-slate-700">
+                Tác giả: <strong>{deckPreview.authorName}</strong> • {deckPreview.stationCount}{' '}
+                trạm • {deckPreview.totalDetailCount} chi tiết • {deckPreview.downloads} lượt tải
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={importingShared}
+                  onClick={handleConfirmImportShared}
+                  data-testid="shared-deck-import-btn"
+                  className="flex-1 rounded-lg bg-[var(--md-sys-color-primary)] px-3 py-1.5 text-xs font-bold text-[var(--md-sys-color-on-primary)] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                >
+                  {importingShared ? 'Đang tải ảnh về máy...' : 'Tải về máy (Thêm mới)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeckPreview(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  Đóng
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
 
         <div className="paper-sheet rounded-[28px] p-5 space-y-3">
           <h2 className="text-base font-bold text-slate-900">Sao lưu & Khôi phục</h2>
@@ -336,6 +516,18 @@ export const ManageSetsPage: React.FC = () => {
                       <Copy className="h-3.5 w-3.5" />
                       Nhân bản
                     </button>
+                    {readyCount > 0 && (
+                      <button
+                        type="button"
+                        disabled={sharingSetId === s.id}
+                        onClick={() => void handleShareSet(s)}
+                        data-testid={`share-set-btn-${s.id}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-100 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        {sharingSetId === s.id ? 'Đang tải...' : 'Chia sẻ mã'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(s)}
@@ -371,6 +563,90 @@ export const ManageSetsPage: React.FC = () => {
         onConfirm={handleConfirmImport}
         onCancel={() => setPendingImportJson(null)}
       />
+
+      {sharedResult && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mã chia sẻ bộ đề"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 p-4"
+          onClick={() => setSharedResult(null)}
+        >
+          <div
+            className="paper-sheet-lg relative w-full max-w-md rounded-[28px] p-6 text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setSharedResult(null)}
+              aria-label="Đóng"
+              className="absolute right-3 top-3 rounded-full p-1.5 text-slate-500 hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <div>
+              <span className="inline-flex rounded-full bg-emerald-100 px-3 py-0.5 text-xs font-extrabold text-emerald-800">
+                ĐÃ XUẤT BẢN THÀNH CÔNG
+              </span>
+              <h3 className="mt-2 text-lg font-black text-[var(--md-sys-color-on-surface)]">
+                {sharedResult.title}
+              </h3>
+              <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                {sharedResult.stationCount} trạm • {sharedResult.totalDetailCount} chi tiết • Hiệu lực 90 ngày
+              </p>
+            </div>
+            <div className="rounded-2xl border-2 border-dashed border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-surface-container-low)] py-3">
+              <div className="text-[11px] font-bold uppercase text-[var(--md-sys-color-on-surface-variant)]">
+                Mã chia sẻ bộ đề
+              </div>
+              <div
+                data-testid="shared-deck-generated-code"
+                className="mt-1 text-2xl font-black tracking-[0.22em] text-[var(--md-sys-color-primary)]"
+              >
+                DECK-{sharedResult.deckCode}
+              </div>
+            </div>
+            <div className="flex justify-center">
+              <RoomQrCode
+                url={buildSharedDeckLink(sharedResult.deckCode, serverUrl)}
+                roomCode={`DECK-${sharedResult.deckCode}`}
+                size={168}
+                caption="Quét QR để tải thẳng bộ đề về máy"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  await navigator.clipboard
+                    .writeText(`DECK-${sharedResult.deckCode}`)
+                    .catch(() => {});
+                  setCopiedShare('code');
+                  window.setTimeout(() => setCopiedShare(null), 1800);
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-[var(--md-sys-color-primary)] px-4 py-2.5 text-xs font-bold text-[var(--md-sys-color-on-primary)] cursor-pointer"
+              >
+                {copiedShare === 'code' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedShare === 'code' ? 'Đã chép mã' : 'Sao chép mã'}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await navigator.clipboard
+                    .writeText(buildSharedDeckLink(sharedResult.deckCode, serverUrl))
+                    .catch(() => {});
+                  setCopiedShare('link');
+                  window.setTimeout(() => setCopiedShare(null), 1800);
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-white px-4 py-2.5 text-xs font-bold text-slate-800 cursor-pointer"
+              >
+                {copiedShare === 'link' ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+                {copiedShare === 'link' ? 'Đã chép link' : 'Sao chép link'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

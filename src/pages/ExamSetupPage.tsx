@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, BookOpen, FastForward, Filter, Layers, Play, RotateCcw, Shuffle } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookOpen,
+  Calendar,
+  FastForward,
+  Filter,
+  Flame,
+  Layers,
+  Play,
+  RotateCcw,
+  Shuffle,
+} from 'lucide-react';
 import {
   getReadyQuestions,
   isStationReady,
@@ -34,6 +45,7 @@ interface ExamSetupPageProps {
   onStartExam: (config: ActiveExamConfig) => void;
   onGoToManage: () => void;
   onGoToHistory?: () => void;
+  onGoToOnlineSubTab?: (subTab: 'daily' | 'traps') => void;
   onOpenStudyMode: (setId: string, structureFilter: StructureFilterTag) => void;
 }
 
@@ -41,6 +53,7 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
   onStartExam,
   onGoToManage,
   onGoToHistory,
+  onGoToOnlineSubTab,
   onOpenStudyMode,
 }) => {
   const [sets, setSets] = useState<StationSet[]>([]);
@@ -325,6 +338,29 @@ export const ExamSetupPage: React.FC<ExamSetupPageProps> = ({
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <StudyStreakBanner profile={studyProfile} onOpenHistory={onGoToHistory} />
+
+      {onGoToOnlineSubTab && (
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => onGoToOnlineSubTab('daily')}
+            data-testid="shortcut-daily-btn"
+            className="paper-sheet flex items-center justify-center gap-2 rounded-2xl px-3 py-2.5 text-xs font-extrabold text-[var(--md-sys-color-primary)] transition hover:opacity-90 cursor-pointer sm:text-sm"
+          >
+            <Calendar className="h-4 w-4 shrink-0" />
+            <span>Thử thách Ngày</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onGoToOnlineSubTab('traps')}
+            data-testid="shortcut-traps-btn"
+            className="paper-sheet flex items-center justify-center gap-2 rounded-2xl px-3 py-2.5 text-xs font-extrabold text-rose-700 transition hover:opacity-90 cursor-pointer sm:text-sm"
+          >
+            <Flame className="h-4 w-4 shrink-0" />
+            <span>Bẫy Cả Lớp</span>
+          </button>
+        </div>
+      )}
 
       <div className="paper-sheet-lg rounded-[28px] p-5 sm:p-7 space-y-6">
         <div className="flex items-center justify-between gap-3">

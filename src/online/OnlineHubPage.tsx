@@ -1,55 +1,103 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Calendar,
   CheckCircle2,
+  Eye,
+  Flame,
   Globe,
   KeyRound,
   PlusCircle,
+  RefreshCw,
   Server,
   Users,
   Wifi,
   X,
 } from 'lucide-react';
-import { normalizeRoomCode } from '../shared/onlineProtocol';
+import { normalizeRoomCode, type PublicRoomListing } from '../shared/onlineProtocol';
+import type { ActiveExamConfig } from '../types';
+import { fetchPublicRooms } from './backendApi';
+import { CrowdTrapsPanel } from './CrowdTrapsPanel';
+import { DailyChallengeView } from './DailyChallengeView';
 import { getDefaultWorkerHttpUrl, getSavedDisplayName } from './onlineConfig';
 import type { OnlineConnectionStatus } from './useOnlineRoom';
 import { unlockAudio } from '../utils/bell';
 import { ClawdMascot } from '../components/ClawdMascot';
 import { MdButton } from '../components/md3';
 
+export type OnlineHubSubTab = 'rooms' | 'daily' | 'traps';
+
 interface OnlineHubPageProps {
   initialRoomCode?: string;
+  initialSubTab?: OnlineHubSubTab;
   serverUrl: string;
   onChangeServerUrl: (url: string) => void;
   status: OnlineConnectionStatus;
   error: string | null;
+  lastJoinBlockedRoomCode?: string | null;
   onClearError: () => void;
   onCreateRoom: (hostName: string, overrideUrl?: string) => Promise<boolean>;
   onJoinRoom: (code: string, displayName: string, overrideUrl?: string) => Promise<boolean>;
+  onJoinAsSpectator: (code: string, displayName: string, overrideUrl?: string) => Promise<boolean>;
+  onStartTrapExam?: (config: ActiveExamConfig) => void;
 }
 
 export const OnlineHubPage: React.FC<OnlineHubPageProps> = ({
   initialRoomCode = '',
+  initialSubTab = 'rooms',
   serverUrl,
   onChangeServerUrl,
   status,
   error,
+  lastJoinBlockedRoomCode = null,
   onClearError,
   onCreateRoom,
   onJoinRoom,
+  onJoinAsSpectator,
+  onStartTrapExam,
 }) => {
+  const [subTab, setSubTab] = useState<OnlineHubSubTab>(initialSubTab);
   const [hostName, setHostName] = useState<string>(() => getSavedDisplayName());
   const [joinName, setJoinName] = useState<string>(() => getSavedDisplayName());
   const [inviteCode, setInviteCode] = useState<string>(() => normalizeRoomCode(initialRoomCode));
   const [showServerConfig, setShowServerConfig] = useState<boolean>(() => !serverUrl);
   const [serverInput, setServerInput] = useState<string>(serverUrl);
   const [healthState, setHealthState] = useState<'idle' | 'checking' | 'ok' | 'fail'>('idle');
+  const [publicRooms, setPublicRooms] = useState<PublicRoomListing[]>([]);
+  const [loadingPublic, setLoadingPublic] = useState<boolean>(false);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
 
   useEffect(() => {
     if (initialRoomCode) {
       setInviteCode(normalizeRoomCode(initialRoomCode));
+      setSubTab('rooms');
     }
   }, [initialRoomCode]);
+
+  const loadPublicRooms = useCallback(async () => {
+    if (!serverUrl) return;
+    setLoadingPublic(true);
+    try {
+      const list = await fetchPublicRooms(serverUrl);
+      setPublicRooms(list);
+    } catch {
+      // Im lặng khi máy chủ chưa bật
+    } finally {
+      setLoadingPublic(false);
+    }
+  }, [serverUrl]);
+
+  useEffect(() => {
+    if (subTab !== 'rooms' || !serverUrl) return;
+    void loadPublicRooms();
+    const timer = window.setInterval(() => {
+      void loadPublicRooms();
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [subTab, serverUrl, loadPublicRooms]);
 
   useEffect(() => {
     setServerInput(serverUrl);
@@ -226,25 +274,89 @@ export const OnlineHubPage: React.FC<OnlineHubPageProps> = ({
         )}
       </section>
 
-      {error && (
+      {error && subTab === 'rooms' && (
         <div
           role="alert"
           data-testid="online-error-banner"
-          className="paper-sheet flex items-start gap-3 rounded-2xl border-rose-300 bg-[var(--md-sys-color-error-container)] px-4 py-3 text-sm font-semibold text-[var(--md-sys-color-on-error-container)]"
+          className="paper-sheet flex flex-col gap-2.5 rounded-2xl border-rose-300 bg-[var(--md-sys-color-error-container)] px-4 py-3 text-sm font-semibold text-[var(--md-sys-color-on-error-container)] sm:flex-row sm:items-start sm:justify-between"
         >
-          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
-          <div className="flex-1">{error}</div>
+          <div className="flex items-start gap-2.5 flex-1">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+            <div className="space-y-2 flex-1">
+              <div>{error}</div>
+              {lastJoinBlockedRoomCode && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void onJoinAsSpectator(
+                      lastJoinBlockedRoomCode,
+                      joinName.trim() || 'Khán giả',
+                    )
+                  }
+                  data-testid="join-as-spectator-fallback-btn"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-indigo-700 px-3.5 py-1.5 text-xs font-extrabold text-white transition hover:bg-indigo-800 cursor-pointer"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  Vào làm Khán giả xem trực tiếp ({lastJoinBlockedRoomCode})
+                </button>
+              )}
+            </div>
+          </div>
           <button
             type="button"
             onClick={onClearError}
             aria-label="Đóng thông báo lỗi"
-            className="rounded-lg p-1 opacity-75 transition hover:bg-black/10 hover:opacity-100 cursor-pointer"
+            className="self-end rounded-lg p-1 opacity-75 transition hover:bg-black/10 hover:opacity-100 cursor-pointer sm:self-start"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
+      {/* Sub-tab 3 khu vực: Phòng thi đấu | Thử thách Ngày | Bẫy Cả Lớp */}
+      <div
+        role="tablist"
+        aria-label="Khu vực Online"
+        className="paper-sheet grid grid-cols-3 gap-1.5 rounded-2xl p-1.5"
+      >
+        {(
+          [
+            { id: 'rooms', label: 'Phòng thi đấu', icon: Users },
+            { id: 'daily', label: 'Thử thách Ngày', icon: Calendar },
+            { id: 'traps', label: 'Bẫy Cả Lớp', icon: Flame },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = subTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              data-testid={`online-subtab-${item.id}`}
+              onClick={() => setSubTab(item.id)}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-extrabold transition cursor-pointer sm:text-sm ${
+                active
+                  ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
+                  : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container)]'
+              }`}
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="truncate">{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {subTab === 'daily' && <DailyChallengeView serverUrl={serverUrl} />}
+
+      {subTab === 'traps' && (
+        <CrowdTrapsPanel serverUrl={serverUrl} onStartTrapExam={onStartTrapExam} />
+      )}
+
+      {subTab === 'rooms' && (
+      <>
       {/* 2 thẻ chính: Tạo phòng & Tham gia bằng mã mời */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {/* Cột 1: Chủ phòng tạo phòng mới (đẩy xuống dưới trên mobile nếu mở từ link mời ?room=) */}
@@ -384,18 +496,142 @@ export const OnlineHubPage: React.FC<OnlineHubPageProps> = ({
                   : 'Nhập tên hiển thị của bạn để mở nút vào phòng.'}
               </p>
             )}
-            <MdButton
-              type="submit"
-              variant="tonal"
-              disabled={isBusy || inviteCode.length < 6 || !joinName.trim()}
-              data-testid="join-room-btn"
-              className="w-full"
-            >
-              {isBusy ? 'Đang vào phòng...' : 'Vào phòng chờ'}
-            </MdButton>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <MdButton
+                type="submit"
+                variant="tonal"
+                disabled={isBusy || inviteCode.length < 6 || !joinName.trim()}
+                data-testid="join-room-btn"
+                className="flex-1"
+              >
+                {isBusy ? 'Đang vào phòng...' : 'Vào phòng chờ'}
+              </MdButton>
+              <button
+                type="button"
+                disabled={isBusy || inviteCode.length < 6}
+                data-testid="join-spectator-btn"
+                onClick={() => {
+                  const effectiveUrl = serverInput.trim().replace(/\/+$/, '') || serverUrl;
+                  void onJoinAsSpectator(
+                    inviteCode,
+                    joinName.trim() || 'Khán giả',
+                    effectiveUrl,
+                  );
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-4 py-2.5 text-xs font-extrabold text-[var(--md-sys-color-on-surface)] transition hover:bg-[var(--md-sys-color-surface-container)] disabled:opacity-45 cursor-pointer"
+              >
+                <Eye className="h-4 w-4" />
+                Xem (Khán giả)
+              </button>
+            </div>
           </div>
         </form>
       </div>
+
+      {/* Sảnh Phòng Công Khai */}
+      <section
+        data-testid="public-rooms-directory"
+        className="paper-sheet-lg rounded-[28px] p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--md-sys-color-outline-variant)] pb-3">
+          <div>
+            <h3 className="inline-flex items-center gap-2 text-base font-extrabold text-[var(--md-sys-color-on-surface)]">
+              <Globe className="h-4 w-4 text-[var(--md-sys-color-primary)]" />
+              Sảnh Phòng Công Khai ({publicRooms.length})
+            </h3>
+            <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
+              Các phòng được Chủ phòng bật chế độ công khai — tự động làm mới mỗi 15 giây.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadPublicRooms()}
+            disabled={loadingPublic}
+            data-testid="refresh-public-rooms-btn"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-3.5 py-1.5 text-xs font-bold text-[var(--md-sys-color-on-surface)] cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingPublic ? 'animate-spin' : ''}`} />
+            Làm mới
+          </button>
+        </div>
+
+        {publicRooms.length === 0 ? (
+          <div className="rounded-2xl border-2 border-dashed border-[var(--md-sys-color-outline-variant)] py-7 text-center text-xs text-[var(--md-sys-color-on-surface-variant)]">
+            Hiện chưa có phòng công khai nào đang mở. Tạo phòng mới rồi gạt bật &ldquo;Công khai phòng lên Sảnh chung&rdquo; để bạn bè vào ngay!
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {publicRooms.map((r) => {
+              const isLobby = r.phase === 'lobby';
+              const isFull = r.participantCount >= r.maxPlayers;
+              const effectiveUrl = serverInput.trim().replace(/\/+$/, '') || serverUrl;
+              return (
+                <div
+                  key={r.roomCode}
+                  className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] p-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-sm font-black tracking-widest text-[var(--md-sys-color-primary)]">
+                        {r.roomCode}
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                          isLobby
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        {isLobby ? 'Đang chờ' : 'Đang thi'}
+                      </span>
+                    </div>
+                    <div className="text-sm font-extrabold text-[var(--md-sys-color-on-surface)] truncate">
+                      {r.deckLabel}
+                    </div>
+                    <div className="text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                      Host: <strong>{r.hostName}</strong> • {r.stationCount} trạm •{' '}
+                      {r.stationDurationSec}s • {r.mode === 'mcq' ? 'Trắc nghiệm' : 'Gõ tay'} •{' '}
+                      <strong>
+                        {r.participantCount}/{r.maxPlayers}
+                      </strong>
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    {isLobby && !isFull ? (
+                      <MdButton
+                        variant="filled"
+                        className="flex-1"
+                        onClick={() => {
+                          unlockAudio().catch(() => {});
+                          const name = joinName.trim() || hostName.trim() || 'Thí sinh';
+                          setJoinName(name);
+                          void onJoinRoom(r.roomCode, name, effectiveUrl);
+                        }}
+                      >
+                        Vào ngay
+                      </MdButton>
+                    ) : (
+                      <MdButton
+                        variant="tonal"
+                        className="flex-1"
+                        onClick={() => {
+                          const name = joinName.trim() || hostName.trim() || 'Khán giả';
+                          void onJoinAsSpectator(r.roomCode, name, effectiveUrl);
+                        }}
+                      >
+                        <Eye className="mr-1 inline h-3.5 w-3.5" />
+                        Xem trực tiếp
+                      </MdButton>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+      </>
+      )}
     </div>
   );
 };

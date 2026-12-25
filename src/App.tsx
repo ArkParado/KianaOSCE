@@ -10,7 +10,12 @@ import { ExamSetupPage } from './pages/ExamSetupPage';
 import { ExamRunnerPage, type ExamRunOutput } from './pages/ExamRunnerPage';
 import { ExamGradingPage } from './pages/ExamGradingPage';
 import type { StructureFilterTag } from './shared/grading';
-import { normalizeRoomCode } from './shared/onlineProtocol';
+import {
+  normalizeDeckCode,
+  normalizeRoomCode,
+  normalizeSyncCode,
+} from './shared/onlineProtocol';
+import type { OnlineHubSubTab } from './online/OnlineHubPage';
 
 const ManageSetsPage = React.lazy(() =>
   import('./pages/ManageSetsPage').then((m) => ({ default: m.ManageSetsPage })),
@@ -46,6 +51,23 @@ function readInitialRoomCodeFromUrl(): string {
   return raw ? normalizeRoomCode(raw) : '';
 }
 
+function readInitialDeckCodeFromUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const raw = new URLSearchParams(window.location.search).get('deck');
+  return raw ? normalizeDeckCode(raw) : '';
+}
+
+function readInitialSyncCodeFromUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const raw = new URLSearchParams(window.location.search).get('sync');
+  return raw ? normalizeSyncCode(raw) : '';
+}
+
+function readInitialDailyFlagFromUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('daily') === '1';
+}
+
 const THEME_STORAGE_KEY = 'kianaosce_theme_v1';
 const SNOW_STORAGE_KEY = 'kianaosce_snow_v1';
 
@@ -78,13 +100,21 @@ export const App: React.FC = () => {
     readInitialSnow(readInitialTheme()),
   );
   const [initialRoomCode] = useState<string>(() => readInitialRoomCodeFromUrl());
-  const [activeTab, setActiveTab] = useState<NavTab>(() =>
-    readInitialRoomCodeFromUrl() ? 'online' : 'exam',
+  const [initialDeckCode] = useState<string>(() => readInitialDeckCodeFromUrl());
+  const [initialSyncCode] = useState<string>(() => readInitialSyncCodeFromUrl());
+  const [onlineSubTab, setOnlineSubTab] = useState<OnlineHubSubTab>(() =>
+    readInitialDailyFlagFromUrl() ? 'daily' : 'rooms',
   );
+  const [activeTab, setActiveTab] = useState<NavTab>(() => {
+    if (readInitialRoomCodeFromUrl() || readInitialDailyFlagFromUrl()) return 'online';
+    if (readInitialDeckCodeFromUrl()) return 'manage';
+    if (readInitialSyncCodeFromUrl()) return 'history';
+    return 'exam';
+  });
   const [onlineFullscreen, setOnlineFullscreen] = useState<boolean>(false);
   const [onlineInRoom, setOnlineInRoom] = useState<boolean>(false);
   const [onlineEverOpened, setOnlineEverOpened] = useState<boolean>(() =>
-    Boolean(readInitialRoomCodeFromUrl()),
+    Boolean(readInitialRoomCodeFromUrl() || readInitialDailyFlagFromUrl()),
   );
   const [tabDirection, setTabDirection] = useState<'left' | 'right' | 'none'>('none');
   const [activeExam, setActiveExam] = useState<ActiveExamConfig | null>(null);
@@ -345,6 +375,11 @@ export const App: React.FC = () => {
               onStartExam={(cfg) => setActiveExam(cfg)}
               onGoToManage={() => handleSelectTab('manage')}
               onGoToHistory={() => handleSelectTab('history')}
+              onGoToOnlineSubTab={(sub) => {
+                setOnlineSubTab(sub);
+                setOnlineEverOpened(true);
+                handleSelectTab('online');
+              }}
               onOpenStudyMode={(setId, structureFilter) =>
                 setStudyContext({ setId, structureFilter })
               }
@@ -353,14 +388,14 @@ export const App: React.FC = () => {
           {activeTab === 'manage' && (
             <ErrorBoundary scopeLabel="Quản lý bộ trạm">
               <Suspense fallback={<LazyTabFallback label="Đang tải Quản lý bộ trạm & Excalidraw..." />}>
-                <ManageSetsPage />
+                <ManageSetsPage initialImportDeckCode={initialDeckCode} />
               </Suspense>
             </ErrorBoundary>
           )}
           {activeTab === 'history' && (
             <ErrorBoundary scopeLabel="Lịch sử ôn thi">
               <Suspense fallback={<LazyTabFallback label="Đang tải Lịch sử ôn thi..." />}>
-                <HistoryPage />
+                <HistoryPage initialSyncCode={initialSyncCode} />
               </Suspense>
             </ErrorBoundary>
           )}
@@ -375,11 +410,13 @@ export const App: React.FC = () => {
               <Suspense fallback={<LazyTabFallback label="Đang kết nối khu vực Thi đấu Online..." />}>
                 <OnlineArenaPage
                   initialRoomCode={initialRoomCode}
+                  initialSubTab={onlineSubTab}
                   snowEnabled={snowEnabled}
                   onToggleSnow={handleToggleSnow}
                   onActiveFullscreenChange={setOnlineFullscreen}
                   onRoomConnectedChange={setOnlineInRoom}
                   onGoToOfflineExam={() => handleSelectTab('exam')}
+                  onStartTrapExam={(cfg) => setActiveExam(cfg)}
                 />
               </Suspense>
             </ErrorBoundary>

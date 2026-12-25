@@ -92,11 +92,45 @@ export function resolveOnlineImageUrl(imagePath: string, serverUrl: string): str
   ) {
     return trimmed;
   }
-  if (trimmed.startsWith('/api/rooms/')) {
+  if (trimmed.startsWith('/api/')) {
     const base = serverUrl.trim().replace(/\/+$/, '');
     return `${base}${trimmed}`;
   }
   return resolvePublicAssetUrl(trimmed);
+}
+
+export function buildSharedDeckLink(deckCode: string, activeServerUrl?: string): string {
+  if (typeof window === 'undefined') return deckCode;
+  const url = new URL(window.location.href);
+  url.searchParams.delete('room');
+  url.searchParams.delete('sync');
+  url.searchParams.delete('daily');
+  url.searchParams.set('deck', deckCode);
+  const cleanedServer = activeServerUrl?.trim().replace(/\/+$/, '') ?? '';
+  const defaultServer = getDefaultWorkerHttpUrl();
+  if (cleanedServer && cleanedServer !== defaultServer) {
+    url.searchParams.set('server', cleanedServer);
+  } else {
+    url.searchParams.delete('server');
+  }
+  return url.toString();
+}
+
+export function buildProgressSyncLink(syncCode: string, activeServerUrl?: string): string {
+  if (typeof window === 'undefined') return syncCode;
+  const url = new URL(window.location.href);
+  url.searchParams.delete('room');
+  url.searchParams.delete('deck');
+  url.searchParams.delete('daily');
+  url.searchParams.set('sync', syncCode);
+  const cleanedServer = activeServerUrl?.trim().replace(/\/+$/, '') ?? '';
+  const defaultServer = getDefaultWorkerHttpUrl();
+  if (cleanedServer && cleanedServer !== defaultServer) {
+    url.searchParams.set('server', cleanedServer);
+  } else {
+    url.searchParams.delete('server');
+  }
+  return url.toString();
 }
 
 export function buildInviteShareLink(roomCode: string, activeServerUrl?: string): string {

@@ -2,6 +2,8 @@ import type { OnlineDeckId } from './defaultCatalog';
 import type { StructureFilterTag } from './grading';
 
 export const MAX_ONLINE_PLAYERS = 20;
+export const MAX_SPECTATORS = 30;
+export const WS_CLOSE_ROOM_EXPIRED = 4404;
 export const DEFAULT_ONLINE_STATION_COUNT = 10;
 export const DEFAULT_ONLINE_STATION_DURATION_SEC = 45;
 export const REVEAL_COUNTDOWN_DURATION_SEC = 30;
@@ -14,7 +16,13 @@ export type OnlineExamMode = 'mcq' | 'typing';
 
 export type RoomPhase = 'lobby' | 'countdown' | 'running' | 'reveal_countdown' | 'results';
 
-export type PlayerQueueState = 'proctor' | 'entry_queue' | 'active' | 'post_wait' | 'finished';
+export type PlayerQueueState =
+  | 'proctor'
+  | 'spectator'
+  | 'entry_queue'
+  | 'active'
+  | 'post_wait'
+  | 'finished';
 
 export interface CustomDeckSummary {
   title: string;
@@ -57,6 +65,127 @@ export interface HardestItemSummary {
   topWrongAnswers: Array<{ answer: string; count: number }>;
 }
 
+export interface StationAccuracySummary {
+  stationNumber: number;
+  stationTitle: string;
+  correctCount: number;
+  totalAttempted: number;
+  accuracyPercent: number;
+}
+
+export interface PublicRoomListing {
+  roomCode: string;
+  hostName: string;
+  deckId: OnlineDeckId;
+  deckLabel: string;
+  mode: OnlineExamMode;
+  stationCount: number;
+  stationDurationSec: number;
+  participantCount: number;
+  maxPlayers: number;
+  phase: RoomPhase;
+  updatedAt: number;
+}
+
+export interface DailyChallengeQuestion {
+  stationNumber: number;
+  imagePath: string;
+  detailNumber: number;
+  prompt: string;
+  choices?: string[];
+}
+
+export interface DailyLeaderboardEntry {
+  id: string;
+  rank: number;
+  playerName: string;
+  avatarGifId: string | null;
+  correctCount: number;
+  totalQuestions: number;
+  score10: number;
+  durationSec: number;
+  submittedAt: number;
+}
+
+export interface DailyChallengePayload {
+  dayKey: string;
+  mode: OnlineExamMode;
+  stationDurationSec: number;
+  nextResetAtMs: number;
+  questions: DailyChallengeQuestion[];
+  leaderboard: DailyLeaderboardEntry[];
+  totalEntries: number;
+}
+
+export interface DailySubmitResponse {
+  ok: true;
+  attemptId: string;
+  dayKey: string;
+  mode: OnlineExamMode;
+  rank: number;
+  totalEntries: number;
+  correctCount: number;
+  totalQuestions: number;
+  score10: number;
+  durationSec: number;
+  review: PersonalStationReview[];
+  leaderboard: DailyLeaderboardEntry[];
+}
+
+export interface CrowdTrapItem {
+  itemKey: string;
+  imagePath: string;
+  detailNum: number;
+  stationTitle: string;
+  correctAnswer: string;
+  totalAttempts: number;
+  wrongCount: number;
+  wrongRatePercent: number;
+  updatedAt: number;
+}
+
+export interface SharedDeckStationMetadata {
+  stationId: string;
+  title: string;
+  imagePath: string;
+  explanation?: string;
+  annotations?: unknown[];
+  items: CustomDeckUploadItem[];
+}
+
+export interface SharedDeckMetadata {
+  deckCode: string;
+  title: string;
+  authorName: string;
+  stationCount: number;
+  totalDetailCount: number;
+  downloads: number;
+  createdAt: number;
+  expiresAt: number;
+  stations: SharedDeckStationMetadata[];
+}
+
+export interface ProgressSyncReviewStatus {
+  stationTitleKey: string;
+  needsReview: boolean;
+  consecutiveCorrect: number;
+  updatedAt: number;
+}
+
+export interface ProgressSyncPayload {
+  app: 'kianaosce-sync';
+  version: 1;
+  exportedAt: number;
+  sessions: unknown[];
+  reviewStatuses: ProgressSyncReviewStatus[];
+  preferences?: {
+    theme?: 'christmas' | 'default' | 'dark';
+    snowEnabled?: boolean;
+    urgentTickEnabled?: boolean;
+    displayName?: string;
+  };
+}
+
 export interface RoomSettings {
   deckId: OnlineDeckId;
   structureFilter: StructureFilterTag;
@@ -67,6 +196,8 @@ export interface RoomSettings {
   hostParticipates: boolean;
   /** Mặc định false: Giữ cứng đủ 45s/lượt như thi thật. Nếu true: tự qua lượt khi tất cả thí sinh đang thi đã chốt đáp án. */
   earlyAdvanceWhenAllSubmitted: boolean;
+  /** Mặc định false: Phòng riêng tư. Nếu true: xuất hiện ở Sảnh Phòng Công Khai. */
+  isPublic: boolean;
 }
 
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
@@ -77,6 +208,7 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettings = {
   stationDurationSec: DEFAULT_ONLINE_STATION_DURATION_SEC,
   hostParticipates: true,
   earlyAdvanceWhenAllSubmitted: false,
+  isPublic: false,
 };
 
 export interface PublicPlayerInfo {
@@ -167,6 +299,7 @@ export interface OnlineRoomSnapshot {
     playerId: string;
     slot: number;
     isHost: boolean;
+    isSpectator?: boolean;
     name: string;
     queueState: PlayerQueueState;
     /** Số lượt nữa mới bước vào Trạm 1 (khi đang ở hàng chờ đầu) */
@@ -174,11 +307,13 @@ export interface OnlineRoomSnapshot {
     /** Số lượt còn lại tới khi thí sinh cuối cùng hoàn thành Trạm cuối (khi đang chờ sau Trạm 10) */
     ticksUntilRoomFinish: number;
   };
+  spectatorCount?: number;
   players: PublicPlayerInfo[];
   conveyor: ConveyorStationState[];
   activeStation: ActiveStationPayload | null;
   proctorStations?: ProctorStationSnapshot[];
   customDeckSummary?: CustomDeckSummary | null;
+  stationStats?: StationAccuracySummary[];
   hardestItems?: HardestItemSummary[];
   results?: PlayerResultSummary[];
   personalReview?: PersonalStationReview[];
@@ -195,7 +330,12 @@ export interface WaitChatMessage {
 }
 
 export type ClientToServerMessage =
-  | { type: 'join'; name: string; playerToken?: string }
+  | {
+      type: 'join';
+      name: string;
+      playerToken?: string;
+      role?: 'participant' | 'spectator';
+    }
   | { type: 'update_settings'; settings: Partial<RoomSettings> }
   | { type: 'reorder_player'; playerId: string; direction: 'up' | 'down' }
   | { type: 'shuffle_players' }
@@ -234,4 +374,28 @@ export function normalizeRoomCode(raw: string): string {
 
 export function isValidRoomCode(code: string): boolean {
   return /^[A-Z0-9]{6}$/.test(code);
+}
+
+export function normalizeDeckCode(raw: string): string {
+  const cleaned = raw.trim().toUpperCase();
+  const stripped = cleaned.replace(/^(?:DECK|DK)[-\s]*/i, '');
+  return stripped.replace(/[^A-Z0-9]/g, '').slice(0, 6);
+}
+
+export function isValidDeckCode(code: string): boolean {
+  return /^[A-Z0-9]{6}$/.test(code);
+}
+
+export function normalizeSyncCode(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+}
+
+export function isValidSyncCode(code: string): boolean {
+  return /^[A-Z0-9]{8}$/.test(code);
+}
+
+export function formatSyncCode(code: string): string {
+  const norm = normalizeSyncCode(code);
+  if (norm.length <= 4) return norm;
+  return `${norm.slice(0, 4)}-${norm.slice(4)}`;
 }

@@ -17,6 +17,17 @@
       }
     ]
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kiana-osce-db",
+      "database_id": "dbfd177b-a5e3-4c30-920c-b79c7ff57dc2",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 */6 * * *"]
+  },
   "migrations": [
     {
       "tag": "v1",

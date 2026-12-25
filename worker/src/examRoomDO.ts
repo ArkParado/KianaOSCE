@@ -4,6 +4,7 @@ import {
   advanceRoomPhase,
   buildSnapshotForViewer,
   createInitialRoomState,
+  extractBuiltInGradedItems,
   getActiveParticipants,
   getCustomDeckSummary,
   isRoomExpired,
@@ -14,15 +15,20 @@ import {
   startOnlineExam,
   type StoredPlayer,
   type StoredRoomState,
+  type StoredSpectator,
 } from '../../src/shared/conveyorEngine';
+import { getOnlineDeckSummaries } from '../../src/shared/defaultCatalog';
 import {
   MAX_ONLINE_PLAYERS,
+  MAX_SPECTATORS,
+  WS_CLOSE_ROOM_EXPIRED,
   type ClientToServerMessage,
   type CustomDeckSummary,
   type CustomDeckUploadPayload,
   type ServerToClientMessage,
   type WaitChatMessage,
 } from '../../src/shared/onlineProtocol';
+import { buildRoomResultsCsv } from '../../src/shared/resultsCsv';
 import {
   WaitChatMemoryStore,
   getPlayerWaitChatEligibility,
@@ -31,6 +37,7 @@ import {
   CUSTOM_STATION_ID_RE,
   validateAndDecodeCustomDeck,
 } from './customDeckStorage';
+import { recordCrowdItemsToD1 } from './d1Analytics';
 
 interface WsAttachment {
   playerId: string | null;
@@ -57,7 +64,8 @@ export interface CreateRoomRpcResult {
   playerToken?: string;
 }
 
-const STALE_ROOM_MS = 6 * 60 * 60 * 1000; // 6 giờ
+const STALE_ROOM_MS = 4 * 60 * 60 * 1000; // 4 giờ
+const PUBLIC_ROOM_TTL_MS = 15 * 60 * 1000; // TTL mỗi lần đồng bộ lên sảnh công khai
 const KICK_BAN_MS = 10 * 60 * 1000; // Chặn người vừa bị kick 10 phút
 const HOST_MIGRATION_DELAY_MS = 15_000; // 15 giây chờ Host reconnect trước khi chuyển quyền
 
@@ -69,6 +77,10 @@ export interface CustomImageRpcResult {
   mimeType: string;
   data: ArrayBuffer;
 }
+
+export type ExportCsvRpcResult =
+  | { ok: true; csv: string; roomCode: string }
+  | { ok: false; status: number; error: string };
 
 function sanitizePlayerName(raw: string, fallback: string): string {
   const cleaned = raw.trim().replace(/\s+/g, ' ');
@@ -182,6 +194,114 @@ export class ExamRoomDO extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(lastActive + ROOM_TTL_MS);
   }
 
+  private getDeckLabel(state: StoredRoomState): string {
+    if (state.settings.deckId === 'custom') {
+      return state.customDeck?.title || 'Bộ đề tự tạo';
+    }
+    const found = getOnlineDeckSummaries().find((d) => d.id === state.settings.deckId);
+    return found?.shortLabel ?? 'Trộn Full (3 bộ)';
+  }
+
+  private async syncPublicRoomListing(
+    state: StoredRoomState,
+    now: number = Date.now(),
+  ): Promise<void> {
+    if (!this.env?.DB) return;
+    try {
+      const shouldShow =
+        Boolean(state.settings.isPublic) &&
+        (state.phase === 'lobby' || state.phase === 'countdown' || state.phase === 'running');
+      if (!shouldShow) {
+        await this.env.DB.prepare('DELETE FROM public_rooms WHERE room_code = ?')
+          .bind(state.roomCode)
+          .run();
+        return;
+      }
+      const host = state.players.find((p) => p.isHost);
+      const participantCount = getActiveParticipants(state).length;
+      const stationCount = state.stations.length || state.settings.stationCount;
+      await this.env.DB.prepare(
+        `INSERT OR REPLACE INTO public_rooms (
+          room_code, host_name, deck_id, deck_label, mode,
+          station_count, station_duration_sec, participant_count, max_players,
+          phase, updated_at, expires_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          state.roomCode,
+          host?.name ?? 'Chủ phòng',
+          state.settings.deckId,
+          this.getDeckLabel(state),
+          state.settings.mode,
+          stationCount,
+          state.settings.stationDurationSec,
+          participantCount,
+          MAX_ONLINE_PLAYERS,
+          state.phase,
+          now,
+          now + PUBLIC_ROOM_TTL_MS,
+        )
+        .run();
+    } catch {
+      // Lỗi D1 không được phép làm gián đoạn phòng thi đang chạy
+    }
+  }
+
+  private async removePublicRoomListing(roomCode: string): Promise<void> {
+    if (!this.env?.DB) return;
+    try {
+      await this.env.DB.prepare('DELETE FROM public_rooms WHERE room_code = ?')
+        .bind(roomCode)
+        .run();
+    } catch {
+      // ignore
+    }
+  }
+
+  private async recordRoomCrowdStatsIfNeeded(state: StoredRoomState): Promise<StoredRoomState> {
+    if (state.phase !== 'results' || state.crowdStatsRecorded) return state;
+    const items = extractBuiltInGradedItems(state);
+    if (items.length === 0 || !this.env?.DB) {
+      const marked = { ...state, crowdStatsRecorded: true };
+      this.saveState(marked);
+      return marked;
+    }
+    try {
+      await recordCrowdItemsToD1(this.env.DB, items, Date.now());
+    } catch {
+      // ignore analytics error
+    }
+    const marked = { ...state, crowdStatsRecorded: true };
+    this.saveState(marked);
+    return marked;
+  }
+
+  async exportResultsCsv(token: string): Promise<ExportCsvRpcResult> {
+    const state = this.getState();
+    if (!state) {
+      return { ok: false, status: 404, error: 'Phòng không tồn tại hoặc đã hết hạn.' };
+    }
+    const cleanToken = typeof token === 'string' ? token.trim() : '';
+    const isPlayer = cleanToken && state.players.some((p) => p.playerToken === cleanToken);
+    const isSpectator =
+      cleanToken && (state.spectators ?? []).some((s) => s.playerToken === cleanToken);
+    if (!isPlayer && !isSpectator) {
+      return { ok: false, status: 403, error: 'Không có quyền tải bảng điểm của phòng này.' };
+    }
+    if (state.phase !== 'results') {
+      return {
+        ok: false,
+        status: 409,
+        error: 'Bảng điểm chỉ sẵn sàng sau khi kết thúc lượt thi.',
+      };
+    }
+    return {
+      ok: true,
+      csv: buildRoomResultsCsv(state),
+      roomCode: state.roomCode,
+    };
+  }
+
   async createRoom(roomCode: string, hostName: string): Promise<CreateRoomRpcResult> {
     this.ensureTables();
     const existing = this.getState();
@@ -206,6 +326,7 @@ export class ExamRoomDO extends DurableObject<Env> {
     this.ctx.storage.sql.exec('DELETE FROM kicked_names');
     this.ctx.storage.sql.exec('DELETE FROM custom_images');
     this.waitChat.clear();
+    await this.removePublicRoomListing(roomCode);
     this.saveState(initial);
     await this.scheduleIdleAlarm(this.stateCache ?? initial, now);
 
@@ -274,6 +395,7 @@ export class ExamRoomDO extends DurableObject<Env> {
       settings: nextSettings,
     };
     this.saveState(nextState);
+    await this.syncPublicRoomListing(this.stateCache ?? nextState);
     await this.scheduleIdleAlarm(this.stateCache ?? nextState);
     this.broadcastSnapshots();
 
@@ -372,11 +494,16 @@ export class ExamRoomDO extends DurableObject<Env> {
         code: 'ROOM_NOT_FOUND',
         message: 'Phòng không tồn tại hoặc đã hết hạn.',
       });
+      try {
+        ws.close(WS_CLOSE_ROOM_EXPIRED, 'ROOM_NOT_FOUND');
+      } catch {
+        // ignore
+      }
       return;
     }
 
     if (parsed.type === 'join') {
-      await this.handleJoin(ws, state, parsed.name, parsed.playerToken);
+      await this.handleJoin(ws, state, parsed.name, parsed.playerToken, parsed.role);
       return;
     }
 
@@ -393,10 +520,13 @@ export class ExamRoomDO extends DurableObject<Env> {
 
     const sender = state.players.find((p) => p.playerId === senderId);
     if (!sender) {
+      const isSpec = (state.spectators ?? []).some((s) => s.playerId === senderId);
       this.sendToSocket(ws, {
         type: 'error',
-        code: 'PLAYER_NOT_FOUND',
-        message: 'Không tìm thấy thông tin người chơi trong phòng.',
+        code: isSpec ? 'SPECTATOR_READ_ONLY' : 'PLAYER_NOT_FOUND',
+        message: isSpec
+          ? 'Khán giả chỉ có quyền xem trực tiếp, không thể thao tác trong phòng thi.'
+          : 'Không tìm thấy thông tin người chơi trong phòng.',
       });
       return;
     }
@@ -427,6 +557,7 @@ export class ExamRoomDO extends DurableObject<Env> {
           return;
         }
         this.saveState(nextState);
+        await this.syncPublicRoomListing(this.stateCache ?? nextState);
         await this.scheduleIdleAlarm(this.stateCache ?? nextState);
         this.broadcastSnapshots();
         return;
@@ -504,7 +635,9 @@ export class ExamRoomDO extends DurableObject<Env> {
           }
         }
 
-        this.saveState({ ...state, players: remaining });
+        const nextAfterKick: StoredRoomState = { ...state, players: remaining };
+        this.saveState(nextAfterKick);
+        await this.syncPublicRoomListing(this.stateCache ?? nextAfterKick);
         this.broadcastSnapshots();
         return;
       }
@@ -525,6 +658,7 @@ export class ExamRoomDO extends DurableObject<Env> {
         if (started.state.phaseEndsAtMs !== null) {
           await this.ctx.storage.setAlarm(started.state.phaseEndsAtMs);
         }
+        await this.syncPublicRoomListing(this.stateCache ?? started.state, now);
         this.broadcastSnapshots();
         return;
       }
@@ -538,6 +672,7 @@ export class ExamRoomDO extends DurableObject<Env> {
         this.waitChat.clear();
         const nextState = resetRoomToLobby(state);
         this.saveState(nextState);
+        await this.syncPublicRoomListing(this.stateCache ?? nextState);
         await this.scheduleIdleAlarm(this.stateCache ?? nextState);
         this.broadcastSnapshots();
         return;
@@ -608,9 +743,11 @@ export class ExamRoomDO extends DurableObject<Env> {
           return;
         }
         if (state.phase !== 'reveal_countdown') return;
-        const nextState = skipRevealCountdown(state, Date.now());
-        this.saveState(nextState);
-        await this.scheduleIdleAlarm(this.stateCache ?? nextState);
+        const rawNext = skipRevealCountdown(state, Date.now());
+        this.saveState(rawNext);
+        const nextState = await this.recordRoomCrowdStatsIfNeeded(this.stateCache ?? rawNext);
+        await this.removePublicRoomListing(state.roomCode);
+        await this.scheduleIdleAlarm(nextState);
         this.broadcastSnapshots();
         return;
       }
@@ -624,6 +761,7 @@ export class ExamRoomDO extends DurableObject<Env> {
         this.waitChat.clear();
         const nextState = resetRoomToLobby(state);
         this.saveState(nextState);
+        await this.syncPublicRoomListing(this.stateCache ?? nextState);
         await this.scheduleIdleAlarm(this.stateCache ?? nextState);
         this.broadcastSnapshots();
         return;
@@ -677,11 +815,12 @@ export class ExamRoomDO extends DurableObject<Env> {
       if (isRoomExpired(state, now)) {
         for (const sock of this.ctx.getWebSockets()) {
           try {
-            sock.close(4002, 'Room expired');
+            sock.close(WS_CLOSE_ROOM_EXPIRED, 'ROOM_EXPIRED');
           } catch {
             // ignore
           }
         }
+        await this.removePublicRoomListing(state.roomCode);
         this.waitChat.clear();
         this.stateCache = null;
         await this.ctx.storage.deleteAll();
@@ -698,17 +837,25 @@ export class ExamRoomDO extends DurableObject<Env> {
       return;
     }
 
-    const nextState = advanceRoomPhase(state, now);
-    this.saveState(nextState);
+    const rawNextState = advanceRoomPhase(state, now);
+    this.saveState(rawNextState);
 
-    if (nextState.phaseEndsAtMs !== null) {
-      await this.ctx.storage.setAlarm(nextState.phaseEndsAtMs);
+    let finalState = this.stateCache ?? rawNextState;
+    if (finalState.phase === 'results') {
+      finalState = await this.recordRoomCrowdStatsIfNeeded(finalState);
+      await this.removePublicRoomListing(state.roomCode);
+    } else if (finalState.phase !== state.phase) {
+      await this.syncPublicRoomListing(finalState, now);
+    }
+
+    if (finalState.phaseEndsAtMs !== null) {
+      await this.ctx.storage.setAlarm(finalState.phaseEndsAtMs);
     } else {
-      await this.scheduleIdleAlarm(this.stateCache ?? nextState, now);
+      await this.scheduleIdleAlarm(finalState, now);
     }
 
     this.broadcastSnapshots();
-    this.syncWaitChatAfterAdvance(state, nextState, now);
+    this.syncWaitChatAfterAdvance(state, finalState, now);
   }
 
   private async handleJoin(
@@ -716,11 +863,48 @@ export class ExamRoomDO extends DurableObject<Env> {
     state: StoredRoomState,
     rawName: string,
     playerToken?: string,
+    role?: 'participant' | 'spectator',
   ): Promise<void> {
     const now = Date.now();
+    const spectators = state.spectators ?? [];
 
-    // 1. Khôi phục kết nối bằng playerToken (Host hoặc người chơi bị rớt mạng/F5)
+    // 1. Khôi phục kết nối bằng playerToken (Thí sinh hoặc Khán giả bị rớt mạng/F5)
     if (playerToken) {
+      const existingSpec = spectators.find((s) => s.playerToken === playerToken);
+      if (existingSpec) {
+        const updatedName = rawName.trim()
+          ? sanitizePlayerName(rawName, existingSpec.name)
+          : existingSpec.name;
+        const nextSpectators = spectators.map((s) =>
+          s.playerId === existingSpec.playerId
+            ? { ...s, connected: true, name: updatedName }
+            : s,
+        );
+        const nextState: StoredRoomState = { ...state, spectators: nextSpectators };
+        this.saveState(nextState);
+        for (const sock of this.ctx.getWebSockets()) {
+          if (sock === ws) continue;
+          const att = sock.deserializeAttachment() as WsAttachment | null;
+          if (att?.playerId === existingSpec.playerId) {
+            sock.serializeAttachment({ playerId: null } satisfies WsAttachment);
+            try {
+              sock.close(4000, 'Replaced by newer connection');
+            } catch {
+              // ignore
+            }
+          }
+        }
+        ws.serializeAttachment({ playerId: existingSpec.playerId } satisfies WsAttachment);
+        this.sendToSocket(ws, {
+          type: 'welcome',
+          playerId: existingSpec.playerId,
+          playerToken: existingSpec.playerToken,
+          snapshot: buildSnapshotForViewer(nextState, existingSpec.playerId, now),
+        });
+        this.broadcastSnapshots(existingSpec.playerId);
+        return;
+      }
+
       const existing = state.players.find((p) => p.playerToken === playerToken);
       if (existing) {
         const updatedName = rawName.trim()
@@ -764,6 +948,41 @@ export class ExamRoomDO extends DurableObject<Env> {
         this.broadcastSnapshots(existing.playerId);
         return;
       }
+    }
+
+    // 1b. Khán giả (Spectator): vào được ở mọi pha, không chiếm 20 slot thi, không nhận đề/đáp án
+    if (role === 'spectator') {
+      const connectedSpecs = spectators.filter((s) => s.connected).length;
+      if (connectedSpecs >= MAX_SPECTATORS) {
+        this.sendError(
+          ws,
+          'SPECTATOR_FULL',
+          `Phòng đã đạt giới hạn tối đa ${MAX_SPECTATORS} khán giả cùng xem.`,
+        );
+        return;
+      }
+      const newSpec: StoredSpectator = {
+        playerId: crypto.randomUUID(),
+        playerToken: crypto.randomUUID(),
+        name: sanitizePlayerName(rawName, `Khán giả ${connectedSpecs + 1}`),
+        connected: true,
+      };
+      const trimmedOld =
+        spectators.length >= 60 ? spectators.filter((s) => s.connected) : spectators;
+      const nextState: StoredRoomState = {
+        ...state,
+        spectators: [...trimmedOld, newSpec],
+      };
+      this.saveState(nextState);
+      ws.serializeAttachment({ playerId: newSpec.playerId } satisfies WsAttachment);
+      this.sendToSocket(ws, {
+        type: 'welcome',
+        playerId: newSpec.playerId,
+        playerToken: newSpec.playerToken,
+        snapshot: buildSnapshotForViewer(nextState, newSpec.playerId, now),
+      });
+      this.broadcastSnapshots(newSpec.playerId);
+      return;
     }
 
     // 2. Người chơi mới chỉ được vào khi đang ở phòng chờ
@@ -839,6 +1058,7 @@ export class ExamRoomDO extends DurableObject<Env> {
       players: [...state.players, newPlayer],
     };
     this.saveState(nextState);
+    await this.syncPublicRoomListing(this.stateCache ?? nextState, now);
     await this.scheduleIdleAlarm(this.stateCache ?? nextState, now);
 
     ws.serializeAttachment({ playerId: newPlayer.playerId } satisfies WsAttachment);
@@ -865,6 +1085,16 @@ export class ExamRoomDO extends DurableObject<Env> {
       return otherAtt?.playerId === att.playerId;
     });
     if (stillConnected) return;
+
+    const isSpectator = (state.spectators ?? []).some((s) => s.playerId === att.playerId);
+    if (isSpectator) {
+      const nextSpectators = (state.spectators ?? []).map((s) =>
+        s.playerId === att.playerId ? { ...s, connected: false } : s,
+      );
+      this.saveState({ ...state, spectators: nextSpectators });
+      this.broadcastSnapshots();
+      return;
+    }
 
     const nextPlayers = state.players.map((p) =>
       p.playerId === att.playerId ? { ...p, connected: false } : p,

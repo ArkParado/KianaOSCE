@@ -19,6 +19,7 @@ import {
   OnlineCountdownView,
   OnlineEntryQueueView,
   OnlinePostWaitView,
+  OnlineSpectatorView,
 } from './OnlineQueueViews';
 import { StationImageView } from '../components/StationImageView';
 import { ClawdMascot } from '../components/ClawdMascot';
@@ -42,6 +43,7 @@ interface OnlineExamPageProps {
   onSubmitAnswer: (stationNumber: number, answer: string, lock?: boolean) => void;
   onSendWaitChat: (payload: { text?: string; gifId?: string }) => void;
   onAbortExam: () => void;
+  onLeaveRoom?: () => void;
 }
 
 const CHOICE_LABELS = ['A', 'B', 'C', 'D'];
@@ -57,6 +59,7 @@ export const OnlineExamPage: React.FC<OnlineExamPageProps> = ({
   onSubmitAnswer,
   onSendWaitChat,
   onAbortExam,
+  onLeaveRoom,
 }) => {
   const remainingMs = useServerRemainingMs(snapshot.phaseEndsAtMs, clockOffsetMs);
   const [muted, setMuted] = useState(false);
@@ -402,6 +405,19 @@ export const OnlineExamPage: React.FC<OnlineExamPageProps> = ({
         waitChatMessages={waitChatMessages}
         waitChatError={waitChatError}
         onSendWaitChat={onSendWaitChat}
+      />
+    );
+  }
+
+  // 2b. Chế độ Khán giả (Spectator): chỉ xem băng chuyền & tiến độ, ẩn tuyệt đối ảnh và đáp án
+  if (snapshot.you.queueState === 'spectator') {
+    return (
+      <OnlineSpectatorView
+        snapshot={snapshot}
+        remainingMs={remainingMs}
+        timerLabel={timerLabel}
+        isWarning={isWarning}
+        onLeaveRoom={onLeaveRoom}
       />
     );
   }

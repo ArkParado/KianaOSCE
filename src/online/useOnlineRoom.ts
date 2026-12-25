@@ -3,6 +3,7 @@ import {
   isValidRoomCode,
   normalizeRoomCode,
   WAIT_CHAT_MAX_HISTORY,
+  WS_CLOSE_ROOM_EXPIRED,
   type ClientToServerMessage,
   type OnlineRoomSnapshot,
   type PersonalStationReview,
@@ -11,13 +12,7 @@ import {
   type ServerToClientMessage,
   type WaitChatMessage,
 } from '../shared/onlineProtocol';
-import { db } from '../db/database';
-import {
-  listStationsBySet,
-  listStationSets,
-  saveCompletedExamSession,
-} from '../db/repository';
-import { generateId, type ExamSession, type StationSessionResult } from '../types';
+import { listStationsBySet, listStationSets } from '../db/repository';
 import { prepareCustomDeckUploadPayload } from './customDeckUpload';
 import {
   getSavedWorkerHttpUrl,
@@ -124,58 +119,6 @@ function formatDurationMinutesSec(totalSec: number): string {
   return s > 0 ? `~${m} phút ${s} giây` : `~${m} phút`;
 }
 
-async function persistOnlineRoundToHistory(snap: OnlineRoomSnapshot): Promise<void> {
-  if (!snap.personalReview || snap.personalReview.length === 0) return;
-  try {
-    const allStations = await db.stations.toArray();
-    const byTitle = new Map(allStations.map((s) => [s.title.trim().toLowerCase(), s]));
-    const now = Date.now();
-    const stationResults: StationSessionResult[] = snap.personalReview.map((item) => {
-      const localMatch = byTitle.get(item.stationTitle.trim().toLowerCase());
-      return {
-        stationId: localMatch?.id ?? `online-${snap.roomCode}-s${item.stationNumber}`,
-        stationTitle: item.stationTitle,
-        imageId: localMatch?.imageId ?? null,
-        annotations: localMatch?.annotations ?? [],
-        explanation: localMatch?.explanation ?? '',
-        questionResults: [
-          {
-            questionId: `online-q-${item.stationNumber}-${item.detailNumber}`,
-            prompt: item.prompt,
-            correctAnswer: item.correctAnswer,
-            acceptedAnswers: item.acceptedAnswers,
-            selectedAnswer: snap.settings.mode === 'mcq' ? item.yourAnswer : undefined,
-            typedAnswer: snap.settings.mode === 'typing' ? item.yourAnswer ?? '' : undefined,
-            choices: item.choices,
-            isCorrect: item.isCorrect,
-          },
-        ],
-      };
-    });
-
-    const correctCount = snap.personalReview.filter((x) => x.isCorrect).length;
-    const totalQuestions = snap.personalReview.length;
-    const session: ExamSession = {
-      id: generateId(),
-      setId: `online:${snap.settings.deckId}`,
-      setName: `Thi đấu Online (${snap.roomCode})`,
-      mode: snap.settings.mode,
-      isReviewSession: false,
-      startedAt: now - snap.effectiveStationCount * snap.settings.stationDurationSec * 1000,
-      completedAt: now,
-      stationOrder: stationResults.map((s) => s.stationId),
-      stationResults,
-      correctCount,
-      totalQuestions,
-      score: totalQuestions > 0 ? correctCount / totalQuestions : 0,
-    };
-
-    await saveCompletedExamSession(session);
-  } catch {
-    // Không chặn UI nếu lưu lịch sử local thất bại
-  }
-}
-
 export interface UseOnlineRoomResult {
   serverUrl: string;
   setServerUrl: (url: string) => void;
@@ -183,12 +126,19 @@ export interface UseOnlineRoomResult {
   error: string | null;
   clearError: () => void;
   snapshot: OnlineRoomSnapshot | null;
+  sessionToken: string | null;
+  lastJoinBlockedRoomCode: string | null;
   lastRoundArchive: OnlineRoundArchive | null;
   waitChatMessages: WaitChatMessage[];
   waitChatError: string | null;
   clockOffsetMs: number;
   createRoom: (hostName: string, overrideServerUrl?: string) => Promise<boolean>;
   joinRoom: (rawCode: string, displayName: string, overrideServerUrl?: string) => Promise<boolean>;
+  joinRoomAsSpectator: (
+    rawCode: string,
+    displayName: string,
+    overrideServerUrl?: string,
+  ) => Promise<boolean>;
   reconnectNow: () => void;
   leaveRoom: () => void;
   updateSettings: (patch: Partial<RoomSettings>) => void;
@@ -209,6 +159,8 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
   const [status, setStatus] = useState<OnlineConnectionStatus>('idle');
   const [error, setError] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<OnlineRoomSnapshot | null>(null);
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [lastJoinBlockedRoomCode, setLastJoinBlockedRoomCode] = useState<string | null>(null);
   const [lastRoundArchive, setLastRoundArchive] = useState<OnlineRoundArchive | null>(null);
   const [waitChatMessages, setWaitChatMessages] = useState<WaitChatMessage[]>([]);
   const [waitChatError, setWaitChatError] = useState<string | null>(null);
@@ -232,6 +184,7 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
     name: string;
     playerToken?: string;
     serverUrl: string;
+    role?: 'participant' | 'spectator';
   } | null>(null);
   const intentionalCloseRef = useRef(false);
   const reconnectAttemptRef = useRef(0);
@@ -243,7 +196,6 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
     answer: string;
     lock: boolean;
   } | null>(null);
-  const savedHistorySignatureRef = useRef<string | null>(null);
 
   const clearTimers = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -285,10 +237,16 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
   }, []);
 
   const openWebSocket = useCallback(
-    (roomCode: string, name: string, targetServerUrl: string, playerToken?: string) => {
+    (
+      roomCode: string,
+      name: string,
+      targetServerUrl: string,
+      playerToken?: string,
+      role?: 'participant' | 'spectator',
+    ) => {
       closeSocketOnly();
       intentionalCloseRef.current = false;
-      authRef.current = { roomCode, name, playerToken, serverUrl: targetServerUrl };
+      authRef.current = { roomCode, name, playerToken, serverUrl: targetServerUrl, role };
 
       const wsUrl = toWebSocketRoomUrl(targetServerUrl, roomCode);
       setStatus(reconnectAttemptRef.current > 0 ? 'reconnecting' : 'connecting');
@@ -303,6 +261,7 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
             type: 'join',
             name: currentAuth?.name ?? name,
             playerToken: currentAuth?.playerToken,
+            ...(currentAuth?.role ? { role: currentAuth.role } : {}),
           } satisfies ClientToServerMessage),
         );
         ws.send(
@@ -356,6 +315,8 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
           if (authRef.current) {
             authRef.current.playerToken = msg.playerToken;
           }
+          setSessionToken(msg.playerToken);
+          setLastJoinBlockedRoomCode(null);
           if (!hasPongSyncRef.current) {
             setClockOffsetMs(msg.snapshot.serverNowMs - Date.now());
           }
@@ -388,8 +349,8 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
           }
           pendingAnswerRef.current = null;
 
-          // Nếu reconnect đúng lúc phòng đã sang pha results thì vẫn lưu bài chữa + lịch sử (có chống trùng chữ ký)
-          if (msg.snapshot.phase === 'results' && msg.snapshot.results) {
+          // Lưu bản chụp bài chữa cá nhân để xem lại sau khi Host về Lobby (lưu lịch sử do OnlineRevealPage đảm nhiệm 1 lần duy nhất)
+          if (msg.snapshot.phase === 'results' && msg.snapshot.results && msg.snapshot.you.slot > 0) {
             setLastRoundArchive({
               roomCode: msg.snapshot.roomCode,
               finishedAtMs: Date.now(),
@@ -400,11 +361,6 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
               mySlot: msg.snapshot.you.slot,
               myName: msg.snapshot.you.name,
             });
-            const sig = `${msg.snapshot.roomCode}:${msg.snapshot.totalTicks}:${msg.snapshot.you.playerId}:${(msg.snapshot.personalReview ?? []).map((r) => `${r.stationNumber}-${r.detailNumber}`).join(',')}`;
-            if (savedHistorySignatureRef.current !== sig && msg.snapshot.you.slot > 0) {
-              savedHistorySignatureRef.current = sig;
-              void persistOnlineRoundToHistory(msg.snapshot);
-            }
           }
           return;
         }
@@ -421,8 +377,7 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
           }
           setStatus('connected');
 
-          // Lưu bản chụp bài chữa + lịch sử local ngay khi kết thúc lượt thi
-          if (msg.snapshot.phase === 'results' && msg.snapshot.results) {
+          if (msg.snapshot.phase === 'results' && msg.snapshot.results && msg.snapshot.you.slot > 0) {
             setLastRoundArchive({
               roomCode: msg.snapshot.roomCode,
               finishedAtMs: Date.now(),
@@ -433,11 +388,6 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
               mySlot: msg.snapshot.you.slot,
               myName: msg.snapshot.you.name,
             });
-            const sig = `${msg.snapshot.roomCode}:${msg.snapshot.totalTicks}:${msg.snapshot.you.playerId}:${(msg.snapshot.personalReview ?? []).map((r) => `${r.stationNumber}-${r.detailNumber}`).join(',')}`;
-            if (savedHistorySignatureRef.current !== sig && msg.snapshot.you.slot > 0) {
-              savedHistorySignatureRef.current = sig;
-              void persistOnlineRoundToHistory(msg.snapshot);
-            }
           }
           return;
         }
@@ -480,20 +430,35 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
             msg.code === 'WAIT_CHAT_FORBIDDEN' ||
             msg.code === 'RATE_LIMITED' ||
             msg.code === 'INVALID_GIF' ||
-            msg.code === 'EMPTY_CHAT'
+            msg.code === 'EMPTY_CHAT' ||
+            msg.code === 'SPECTATOR_READ_ONLY'
           ) {
             showWaitChatError(msg.message);
             return;
           }
+          if (msg.code === 'ROOM_NOT_FOUND') {
+            intentionalCloseRef.current = true;
+            clearSavedAuth(roomCode);
+            syncRoomCodeToUrl(null);
+            closeSocketOnly();
+            setSnapshot(null);
+            setSessionToken(null);
+            setStatus('error');
+            setError('Phòng đã hết hạn hoặc không còn tồn tại.');
+            return;
+          }
           setError(msg.message);
           if (
-            msg.code === 'ROOM_NOT_FOUND' ||
             msg.code === 'EXAM_IN_PROGRESS' ||
             msg.code === 'ROOM_REVEALING' ||
             msg.code === 'ROOM_RESULTS' ||
             msg.code === 'ROOM_FULL' ||
-            msg.code === 'KICKED_RECENTLY'
+            msg.code === 'KICKED_RECENTLY' ||
+            msg.code === 'SPECTATOR_FULL'
           ) {
+            if (msg.code !== 'KICKED_RECENTLY' && msg.code !== 'SPECTATOR_FULL') {
+              setLastJoinBlockedRoomCode(roomCode);
+            }
             intentionalCloseRef.current = true;
             closeSocketOnly();
             setStatus('error');
@@ -513,6 +478,16 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
         if (wsRef.current === ws) {
           wsRef.current = null;
         }
+        if (ev.code === 4002 || ev.code === WS_CLOSE_ROOM_EXPIRED) {
+          intentionalCloseRef.current = true;
+          clearSavedAuth(roomCode);
+          syncRoomCodeToUrl(null);
+          setSnapshot(null);
+          setSessionToken(null);
+          setStatus('error');
+          setError('Phòng đã hết hạn hoặc đã được tự động dọn dẹp.');
+          return;
+        }
         if (intentionalCloseRef.current || ev.code === 4000 || ev.code === 4001) {
           return;
         }
@@ -526,7 +501,7 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
         setStatus('reconnecting');
         const delayMs = Math.min(5000, 700 * Math.pow(1.6, reconnectAttemptRef.current - 1));
         reconnectTimerRef.current = window.setTimeout(() => {
-          openWebSocket(auth.roomCode, auth.name, auth.serverUrl, auth.playerToken);
+          openWebSocket(auth.roomCode, auth.name, auth.serverUrl, auth.playerToken, auth.role);
         }, delayMs);
       };
     },
@@ -681,13 +656,14 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
 
           if (summary && summary.phase && summary.phase !== 'lobby') {
             setStatus('error');
+            setLastJoinBlockedRoomCode(code);
             if (summary.phase === 'reveal_countdown') {
               setError(
-                'Phòng vừa chạy xong và đang đếm ngược 30 giây công bố điểm — hãy chờ ít giây rồi bấm "Vào phòng chờ" để tham gia Vòng 2!',
+                'Phòng vừa chạy xong và đang đếm ngược 30 giây công bố điểm — bạn có thể vào xem trực tiếp dưới vai trò Khán giả hoặc đợi Vòng 2!',
               );
             } else if (summary.phase === 'results') {
               setError(
-                'Phòng vừa kết thúc lượt thi và đang xem bảng điểm — hãy chờ Chủ phòng bấm "Thi lượt mới" rồi vào Vòng 2 nhé!',
+                'Phòng vừa kết thúc lượt thi và đang xem bảng điểm — bạn có thể vào xem bảng điểm dưới vai trò Khán giả hoặc chờ Vòng 2!',
               );
             } else {
               const tick = summary.currentTick ?? 0;
@@ -704,7 +680,7 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
                   ? ` (đang ở lượt ${tick}/${total}, còn khoảng ${formatDurationMinutesSec(estTotalSec)})`
                   : '';
               setError(
-                `Phòng đang chạy trạm${estText}, không thể thêm thí sinh mới giữa chừng. Hãy đợi xong lượt để vào Vòng 2!`,
+                `Phòng đang chạy trạm${estText}, không thể thêm thí sinh mới giữa chừng. Bạn có thể vào làm Khán giả xem trực tiếp tiến độ!`,
               );
             }
             return false;
@@ -717,7 +693,10 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
             summary.participantCount >= summary.maxPlayers
           ) {
             setStatus('error');
-            setError(`Phòng đã đủ tối đa ${summary.maxPlayers} thí sinh.`);
+            setLastJoinBlockedRoomCode(code);
+            setError(
+              `Phòng đã đủ tối đa ${summary.maxPlayers} thí sinh. Bạn vẫn có thể vào làm Khán giả xem trực tiếp!`,
+            );
             return false;
           }
         }
@@ -727,7 +706,46 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
         return false;
       }
 
-      openWebSocket(code, trimmedName, targetUrl, savedAuth?.playerToken);
+      setLastJoinBlockedRoomCode(null);
+      openWebSocket(code, trimmedName, targetUrl, savedAuth?.playerToken, 'participant');
+      return true;
+    },
+    [openWebSocket, serverUrl],
+  );
+
+  const joinRoomAsSpectator = useCallback(
+    async (rawCode: string, displayName: string, overrideServerUrl?: string): Promise<boolean> => {
+      const targetUrl = (overrideServerUrl ?? serverUrl).trim().replace(/\/+$/, '');
+      if (!targetUrl) {
+        setError('Chưa cấu hình địa chỉ máy chủ phòng (Cloudflare Worker URL).');
+        return false;
+      }
+      const code = normalizeRoomCode(rawCode);
+      if (!isValidRoomCode(code)) {
+        setError('Mã mời phòng cần đúng 6 ký tự (chữ và số).');
+        return false;
+      }
+      const trimmedName = displayName.trim() || 'Khán giả';
+      saveDisplayName(trimmedName);
+      setError(null);
+      setStatus('connecting');
+      setLastJoinBlockedRoomCode(null);
+
+      try {
+        const res = await fetch(`${targetUrl}/api/rooms/${encodeURIComponent(code)}`);
+        if (!res.ok) {
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          setStatus('error');
+          setError(data.error || 'Không tìm thấy phòng với mã mời này.');
+          return false;
+        }
+      } catch {
+        setStatus('error');
+        setError(`Không kết nối được máy chủ phòng tại ${targetUrl}.`);
+        return false;
+      }
+
+      openWebSocket(code, trimmedName, targetUrl, undefined, 'spectator');
       return true;
     },
     [openWebSocket, serverUrl],
@@ -738,7 +756,7 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
     if (!auth) return;
     reconnectAttemptRef.current = 0;
     setError(null);
-    openWebSocket(auth.roomCode, auth.name, auth.serverUrl, auth.playerToken);
+    openWebSocket(auth.roomCode, auth.name, auth.serverUrl, auth.playerToken, auth.role);
   }, [openWebSocket]);
 
   const leaveRoom = useCallback(() => {
@@ -752,6 +770,8 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
     pendingAnswerRef.current = null;
     closeSocketOnly();
     setSnapshot(null);
+    setSessionToken(null);
+    setLastJoinBlockedRoomCode(null);
     setWaitChatMessages([]);
     setWaitChatError(null);
     setStatus('idle');
@@ -819,12 +839,15 @@ export function useOnlineRoom(initialRoomCode: string = ''): UseOnlineRoomResult
     error,
     clearError: () => setError(null),
     snapshot,
+    sessionToken,
+    lastJoinBlockedRoomCode,
     lastRoundArchive,
     waitChatMessages,
     waitChatError,
     clockOffsetMs,
     createRoom,
     joinRoom,
+    joinRoomAsSpectator,
     reconnectNow,
     leaveRoom,
     updateSettings: (settings) => sendMessage({ type: 'update_settings', settings }),

@@ -1,19 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Eye, Trash2, Trophy, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, RefreshCw, Trash2, Trophy, XCircle } from 'lucide-react';
 import type { ExamSession } from '../types';
 import { deleteExamSession, listExamSessions } from '../db/repository';
 import { computeStudyProfile } from '../utils/achievements';
+import { ProgressSyncModal } from '../components/ProgressSyncModal';
 import { StudyBadgesPanel } from '../components/StudyBadgesPanel';
 import { ScoreChart } from '../components/ScoreChart';
 import { StationImageView } from '../components/StationImageView';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ClawdMascot } from '../components/ClawdMascot';
 
-export const HistoryPage: React.FC = () => {
+interface HistoryPageProps {
+  initialSyncCode?: string;
+}
+
+export const HistoryPage: React.FC<HistoryPageProps> = ({ initialSyncCode = '' }) => {
   const [sessions, setSessions] = useState<ExamSession[]>([]);
   const [selectedSession, setSelectedSession] = useState<ExamSession | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ExamSession | null>(null);
+  const [syncModalOpen, setSyncModalOpen] = useState<boolean>(() => Boolean(initialSyncCode));
   const studyProfile = useMemo(() => computeStudyProfile(sessions), [sessions]);
+
+  useEffect(() => {
+    if (initialSyncCode) {
+      setSyncModalOpen(true);
+    }
+  }, [initialSyncCode]);
 
   const loadSessions = useCallback(async () => {
     const list = await listExamSessions();
@@ -159,6 +171,21 @@ export const HistoryPage: React.FC = () => {
 
   return (
     <div className="paper-sheet-lg rounded-[28px] p-5 sm:p-6 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-black text-[var(--md-sys-color-on-surface)]">
+          Lịch sử & Thành tích học tập
+        </h2>
+        <button
+          type="button"
+          onClick={() => setSyncModalOpen(true)}
+          data-testid="open-progress-sync-btn"
+          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] px-3.5 py-2 text-xs font-extrabold text-[var(--md-sys-color-on-primary-container)] transition hover:opacity-90 cursor-pointer"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Đồng bộ thiết bị
+        </button>
+      </div>
+
       <StudyBadgesPanel profile={studyProfile} />
 
       <ScoreChart sessions={sessions} />
@@ -261,6 +288,13 @@ export const HistoryPage: React.FC = () => {
         danger
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ProgressSyncModal
+        open={syncModalOpen}
+        initialReceiveCode={initialSyncCode}
+        onClose={() => setSyncModalOpen(false)}
+        onMerged={() => void loadSessions()}
       />
     </div>
   );

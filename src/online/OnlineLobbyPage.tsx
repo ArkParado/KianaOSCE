@@ -171,8 +171,22 @@ export const OnlineLobbyPage: React.FC<OnlineLobbyPageProps> = ({
       <section className="paper-sheet-lg rounded-[28px] p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-primary-container)] px-3 py-0.5 text-xs font-extrabold text-[var(--md-sys-color-on-primary-container)]">
-              PHÒNG CHỜ THI ĐẤU
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-primary-container)] px-3 py-0.5 text-xs font-extrabold text-[var(--md-sys-color-on-primary-container)]">
+                PHÒNG CHỜ THI ĐẤU
+              </div>
+              {snapshot.you.isSpectator && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-extrabold text-indigo-900">
+                  <Eye className="h-3 w-3" />
+                  Bạn đang là Khán giả
+                </span>
+              )}
+              {(snapshot.spectatorCount ?? 0) > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-bold text-slate-800">
+                  <Eye className="h-3 w-3" />
+                  {snapshot.spectatorCount} đang xem
+                </span>
+              )}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-3">
               <span
@@ -770,6 +784,31 @@ export const OnlineLobbyPage: React.FC<OnlineLobbyPageProps> = ({
                 onChange={(e) =>
                   onUpdateSettings({ earlyAdvanceWhenAllSubmitted: e.target.checked })
                 }
+                className="mt-1 h-4 w-4 accent-[var(--md-sys-color-primary)]"
+              />
+            </label>
+
+            {/* Công tắc công khai phòng lên Sảnh chung */}
+            <label
+              className={`flex items-start justify-between gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] p-3 ${
+                isHost ? 'cursor-pointer' : 'opacity-70 cursor-default'
+              }`}
+            >
+              <div>
+                <div className="text-xs font-extrabold text-[var(--md-sys-color-on-surface)]">
+                  Công khai phòng lên Sảnh chung
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+                  Khi bật, phòng sẽ hiện trong danh sách Sảnh Phòng Công Khai để bạn bè vào ngay
+                  không cần gõ mã.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                data-testid="public-room-toggle"
+                disabled={!isHost}
+                checked={Boolean(snapshot.settings.isPublic)}
+                onChange={(e) => onUpdateSettings({ isPublic: e.target.checked })}
                 className="mt-1 h-4 w-4 accent-[var(--md-sys-color-primary)]"
               />
             </label>
