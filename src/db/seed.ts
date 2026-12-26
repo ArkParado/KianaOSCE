@@ -17,6 +17,8 @@ const PREVIOUS_DEFAULT_NAMES = new Set([
   'Ôn tập thực hành lâm sàng - Giải phẫu Đầu Mặt Cổ (14 hình đánh số)',
 ]);
 
+const SET_1_PATCH_V2_FLAG = 'kianaosce_upgraded_set1_v2';
+const SET_1_PATCH_V2_ORDERS = [1, 3, 13, 17, 18, 19, 20, 21];
 const SET_2_SEEDED_FLAG = 'kianaosce_seeded_set2_v1';
 const SET_3_SEEDED_FLAG = 'kianaosce_seeded_set3_v1';
 
@@ -132,6 +134,63 @@ export async function seedSampleDataIfEmpty(database: ChayTramDatabase = db): Pr
     await insertSetFromSpecs(database, DEFAULT_SET_NAME, 0, DEFAULT_STATIONS);
   } else if (existingSets.length === 0) {
     await insertSetFromSpecs(database, DEFAULT_SET_NAME, 0, DEFAULT_STATIONS);
+  }
+
+  // Tự động vá 8 trạm mới được ghép ảnh & đáp án (trang 3, 5, 15, 19–23) cho người dùng cũ chưa có
+  // Chỉ cập nhật trạm đang trống câu hỏi để không ghi đè dữ liệu người dùng tự biên soạn
+  const hasSet1PatchV2Flag =
+    typeof window !== 'undefined' &&
+    typeof window.localStorage !== 'undefined' &&
+    window.localStorage.getItem(SET_1_PATCH_V2_FLAG) === '1';
+
+  const setsAfterSet1 = await database.stationSets.toArray();
+  const defaultSet = setsAfterSet1.find((s) => s.name === DEFAULT_SET_NAME);
+
+  if (defaultSet && !hasSet1PatchV2Flag) {
+    const existingSet1Stations = await database.stations
+      .where('setId')
+      .equals(defaultSet.id)
+      .toArray();
+    const byOrder = new Map(existingSet1Stations.map((st) => [st.order, st]));
+    const now = Date.now();
+
+    for (const order of SET_1_PATCH_V2_ORDERS) {
+      const station = byOrder.get(order);
+      const spec = DEFAULT_STATIONS[order];
+      if (!station || !spec || spec.items.length === 0 || station.questions.length > 0) {
+        continue;
+      }
+
+      const blob = await fetchImageBlobOrFallback(spec.imagePath, spec.title);
+      const mimeType = blob.type || 'image/webp';
+      const targetImageId = station.imageId ?? generateId();
+      const questions: Question[] = spec.items.map((item) => ({
+        id: generateId(),
+        prompt: `Chi tiết số (${item.num}) là cấu trúc nào?`,
+        correctAnswer: item.answer,
+        acceptedAnswers: item.accepted ?? [],
+        distractors: [],
+      }));
+
+      await database.transaction('rw', database.stations, database.images, async () => {
+        await database.images.put({
+          id: targetImageId,
+          blob,
+          mimeType,
+          createdAt: now,
+        });
+        await database.stations.update(station.id, {
+          title: spec.title,
+          imageId: targetImageId,
+          questions,
+          updatedAt: now,
+        });
+      });
+    }
+
+    if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+      window.localStorage.setItem(SET_1_PATCH_V2_FLAG, '1');
+    }
   }
 
   // Tự động nạp Bộ trạm số 2 (19 hình) cho cả người dùng mới và người dùng cũ chưa có bộ này

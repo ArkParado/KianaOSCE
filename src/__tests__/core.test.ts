@@ -451,7 +451,7 @@ describe('Hướng animation đồng bộ theo sơ đồ đường rắn (snakeP
 });
 
 describe('Bộ đề 3 (FA Quiz Đề 2) & Chế độ trộn full', () => {
-  it('gom đủ 40 trạm sẵn sàng từ cả 3 bộ, bỏ qua 13 trạm nháp và trộn không lặp', async () => {
+  it('gom đủ 48 trạm sẵn sàng từ cả 3 bộ, bỏ qua 5 trạm nháp và trộn không lặp', async () => {
     const testDb = new ChayTramDatabase(`test-fullmix-${Date.now()}`);
     await seedSampleDataIfEmpty(testDb);
 
@@ -461,26 +461,104 @@ describe('Bộ đề 3 (FA Quiz Đề 2) & Chế độ trộn full', () => {
     expect(sets).toHaveLength(3);
     expect(stations).toHaveLength(53);
 
+    // Bộ 1 có 22 hình đã đánh số (315 chi tiết) và 5 hình nháp còn lại
+    const set1Stations = stations.filter((s) => s.setId === sets[0].id);
+    expect(set1Stations).toHaveLength(27);
+    expect(set1Stations.filter((s) => s.questions.length > 0)).toHaveLength(22);
+    expect(countReadyQuestions(set1Stations)).toBe(315);
+
     // Bộ 3 (Đề 2 FA Quiz) có 7 hình và 177 câu hỏi (bao gồm Q21 Tĩnh mạch đầu & Q80 Cơ nâng vai)
     const set3Stations = stations.filter((s) => s.setId === sets[2].id);
     expect(set3Stations).toHaveLength(7);
     expect(countReadyQuestions(set3Stations)).toBe(177);
 
     const readyPool = getFullMixReadyStations(sets, stations);
-    // 14 (Bộ 1) + 19 (Bộ 2) + 7 (Bộ 3) = 40 trạm sẵn sàng
-    expect(readyPool).toHaveLength(40);
+    // 22 (Bộ 1) + 19 (Bộ 2) + 7 (Bộ 3) = 48 trạm sẵn sàng
+    expect(readyPool).toHaveLength(48);
     expect(new Set(readyPool.map((s) => s.setId)).size).toBe(3);
 
-    // Trộn full 40 trạm: không lặp, không sót
-    const fullRun = selectFullMixStations(sets, stations, 40);
-    expect(fullRun).toHaveLength(40);
-    expect(new Set(fullRun.map((s) => s.id)).size).toBe(40);
+    // Trộn full 48 trạm: không lặp, không sót
+    const fullRun = selectFullMixStations(sets, stations, 48);
+    expect(fullRun).toHaveLength(48);
+    expect(new Set(fullRun.map((s) => s.id)).size).toBe(48);
 
     // Phân loại nhóm cấu trúc cho các chi tiết mới của Bộ 3
     expect(classifyStructureCategory('Đám rối cổ')).toBe('nerve');
     expect(classifyStructureCategory('Các nhánh gò má')).toBe('nerve');
     expect(classifyStructureCategory('Ống tuyến mang tai')).toBe('gland');
     expect(classifyStructureCategory('Tuyến dưới hàm')).toBe('gland');
+
+    await testDb.delete();
+  });
+
+  it('tự động nâng cấp 8 trạm trống của Bộ 1 cũ và không ghi đè trạm người dùng đã tự sửa', async () => {
+    const testDb = new ChayTramDatabase(`test-set1-patch-v2-${Date.now()}`);
+    const now = Date.now();
+    const setId = 'existing-set-1';
+    await testDb.stationSets.add({
+      id: setId,
+      name: 'Ôn tập thực hành lâm sàng - Giải phẫu Đầu Mặt Cổ (27 hình)',
+      order: 0,
+      isSample: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const patchOrders = [1, 3, 13, 17, 18, 19, 20, 21];
+    const expectedCounts: Record<number, number> = {
+      1: 12,
+      3: 38,
+      13: 18,
+      17: 11,
+      18: 38,
+      19: 22,
+      20: 22,
+      21: 42,
+    };
+
+    for (const order of patchOrders) {
+      const isUserEdited = order === 13;
+      await testDb.stations.add({
+        id: `old-st-${order}`,
+        setId,
+        order,
+        title: isUserEdited ? 'Trạm người dùng tự sửa' : `Trạm nháp cũ ${order}`,
+        imageId: null,
+        annotations: [],
+        questions: isUserEdited
+          ? [
+              {
+                id: 'custom-q-1',
+                prompt: 'Câu tự thêm',
+                correctAnswer: 'Đáp án riêng',
+                acceptedAnswers: [],
+                distractors: [],
+              },
+            ]
+          : [],
+        explanation: '',
+        needsReview: false,
+        consecutiveCorrect: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    await seedSampleDataIfEmpty(testDb);
+
+    for (const order of patchOrders) {
+      const updated = await testDb.stations.get(`old-st-${order}`);
+      expect(updated).toBeDefined();
+      if (order === 13) {
+        expect(updated?.title).toBe('Trạm người dùng tự sửa');
+        expect(updated?.questions).toHaveLength(1);
+        expect(updated?.questions[0].correctAnswer).toBe('Đáp án riêng');
+      } else {
+        expect(updated?.questions).toHaveLength(expectedCounts[order]);
+        expect(updated?.imageId).not.toBeNull();
+        expect(updated?.title).not.toContain('Chưa đánh số');
+      }
+    }
 
     await testDb.delete();
   });

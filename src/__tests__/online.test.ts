@@ -78,10 +78,11 @@ function createRoomWithPlayers(count: number, hostParticipates = true): StoredRo
 }
 
 describe('Chế độ Thi đấu Online — Động cơ băng chuyền 20 người × 10 trạm', () => {
-  it('công bố đủ 4 bộ đề online (Trộn full 36 hình không trùng lặp, Bộ 1 14 hình, Bộ 2 19 hình, Bộ 3 7 hình)', () => {
+  it('công bố đủ 4 bộ đề online (Trộn full 36 hình không trùng lặp, Bộ 1 22 hình, Bộ 2 19 hình, Bộ 3 7 hình)', () => {
     const decks = getOnlineDeckSummaries();
     expect(decks.find((d) => d.id === 'full_mix')?.readyStationCount).toBe(36);
-    expect(decks.find((d) => d.id === 'set1')?.readyStationCount).toBe(14);
+    expect(decks.find((d) => d.id === 'set1')?.readyStationCount).toBe(22);
+    expect(decks.find((d) => d.id === 'set1')?.totalDetailCount).toBe(315);
     expect(decks.find((d) => d.id === 'set2')?.readyStationCount).toBe(19);
     expect(decks.find((d) => d.id === 'set3')?.readyStationCount).toBe(7);
   });
